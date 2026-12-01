@@ -226,7 +226,7 @@ pub(crate) fn guarded_command_or(event: &str, agent: &str, fallback: Option<&str
 }
 
 /// Single-quote `s` for a POSIX shell: `'` becomes `'\''`.
-pub(crate) fn sh_quote(s: &str) -> String {
+fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 /// The `VAR='value' ` prefix that routes a hook's `uteke` call through Uteke

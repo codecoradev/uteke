@@ -273,7 +273,7 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                 .expect("a recall command carries recall flags");
             // The wire has no field for some flags; dropping them silently
             // would return a differently-ranked result than local (#1332).
-            let unsupported = super::server::recall_flags_unsupported_by_server(&args);
+            let unsupported = super::server::shared_recall_flags_unsupported(&args);
             if !unsupported.is_empty() {
                 return Err(format!(
                     "recall flag(s) {} have no wire field on the remote API; unset {} for the local store",
@@ -289,7 +289,7 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                 .send()
                 .map_err(|e| format!("Cloud error: {e}"))?;
             let data = parse_json_value(resp)?;
-            let output = super::server::recall_output_from_server(data, &input)?;
+            let output = super::server::shared_recall_output(data, &input)?;
             let min_score = match &output {
                 uteke_core::recall_exec::RecallOutput::Memories { min_score, .. } => *min_score,
                 _ => args.min.unwrap_or(0.0),

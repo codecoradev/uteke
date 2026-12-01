@@ -137,13 +137,7 @@ fn is_loopback_url(url: &str) -> bool {
 /// typed [`uteke_core::RecallRequest`], not on the wire: adding them to
 /// `POST /recall` would change a CORE endpoint. Defaults (`--depth 1`) do not
 /// count as set.
-///
-/// The cloud client (`super::cloud`) shares this: the remote endpoint serves
-/// the same wire (the CORE contract pins it), so the same flags have no field
-/// there either (#1791).
-pub(crate) fn recall_flags_unsupported_by_server(
-    args: &super::recall::RecallArgs<'_>,
-) -> Vec<&'static str> {
+fn recall_flags_unsupported_by_server(args: &super::recall::RecallArgs<'_>) -> Vec<&'static str> {
     let mut out = Vec::new();
     if args.salience.is_some() {
         out.push("--salience");
@@ -164,7 +158,7 @@ pub(crate) fn recall_flags_unsupported_by_server(
 }
 
 /// Decode the server's answer to `POST /recall` into the shape core returns.
-pub(crate) fn recall_output_from_server(
+fn recall_output_from_server(
     data: serde_json::Value,
     req: &uteke_core::RecallInput,
 ) -> Result<uteke_core::recall_exec::RecallOutput, String> {
@@ -188,6 +182,23 @@ pub(crate) fn recall_output_from_server(
             min_score: threshold.unwrap_or(0.0) as f32,
         }
     })
+}
+
+/// The recall helpers above for the cloud client (`super::cloud`, #1791). The
+/// remote endpoint serves the same wire (the CORE contract pins it), so the same
+/// flags have no field there either and the answer decodes the same way.
+pub(crate) fn shared_recall_flags_unsupported(
+    args: &super::recall::RecallArgs<'_>,
+) -> Vec<&'static str> {
+    recall_flags_unsupported_by_server(args)
+}
+
+/// See [`shared_recall_flags_unsupported`].
+pub(crate) fn shared_recall_output(
+    data: serde_json::Value,
+    req: &uteke_core::RecallInput,
+) -> Result<uteke_core::recall_exec::RecallOutput, String> {
+    recall_output_from_server(data, req)
 }
 
 /// Route CLI commands through the HTTP server for <50ms latency.
