@@ -167,8 +167,17 @@ fn main() {
             agent,
             dry_run,
             absolute_path,
+            cloud,
+            cloud_token_file,
         } => {
-            let result = connect::run_connect(agent, *dry_run, *absolute_path, cli.json);
+            let result = connect::run_connect(
+                agent,
+                *dry_run,
+                *absolute_path,
+                cli.json,
+                cloud.as_deref(),
+                cloud_token_file.as_deref(),
+            );
             if let Err(e) = result {
                 eprintln!("Error: {e}");
                 std::process::exit(1);
@@ -213,6 +222,34 @@ fn main() {
     // non-default namespace; stdout and --json output are untouched.
     if let Some(notice) = commands::namespace_write_notice(&cli, &config) {
         eprintln!("{notice}");
+    }
+
+    // Cloud mode (#1791): UTEKE_BASE_URL routes memory/room/doc commands to a
+    // remote endpoint. Checked before the local-server probe so an explicit
+    // remote target is never redirected to a local daemon, and --store (which
+    // names a local store) keeps the run local.
+    let cloud_target = match commands::cloud::resolve(cli.store.as_deref()) {
+        commands::cloud::CloudDecision::Cloud(target) => Some(target),
+        commands::cloud::CloudDecision::Local => None,
+        commands::cloud::CloudDecision::LocalWithWarning(warning) => {
+            eprintln!("{warning}");
+            None
+        }
+        commands::cloud::CloudDecision::StrictError(message) => {
+            exit::exit_with(exit::message_failure(&message));
+        }
+    };
+    if let Some(target) = &cloud_target {
+        tracing::info!("Cloud mode: routing via {}", target.base_url);
+        match commands::cloud::run(&cli, target) {
+            Ok(()) => {
+                if let Some(handle) = update_handle {
+                    let _ = handle.join();
+                }
+                return;
+            }
+            Err(e) => exit::exit_with(exit::message_failure(&e)),
+        }
     }
 
     // Check if uteke server is running — if so, route via HTTP for <50ms latency

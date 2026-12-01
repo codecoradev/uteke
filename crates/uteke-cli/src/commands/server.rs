@@ -184,6 +184,23 @@ fn recall_output_from_server(
     })
 }
 
+/// The recall helpers above for the cloud client (`super::cloud`, #1791). The
+/// remote endpoint serves the same wire (the CORE contract pins it), so the same
+/// flags have no field there either and the answer decodes the same way.
+pub(crate) fn shared_recall_flags_unsupported(
+    args: &super::recall::RecallArgs<'_>,
+) -> Vec<&'static str> {
+    recall_flags_unsupported_by_server(args)
+}
+
+/// See [`shared_recall_flags_unsupported`].
+pub(crate) fn shared_recall_output(
+    data: serde_json::Value,
+    req: &uteke_core::RecallInput,
+) -> Result<uteke_core::recall_exec::RecallOutput, String> {
+    recall_output_from_server(data, req)
+}
+
 /// Route CLI commands through the HTTP server for <50ms latency.
 pub(crate) fn run_via_server(cli: &Cli, server_url: &str) -> Result<(), String> {
     let client = build_client(server_url);
