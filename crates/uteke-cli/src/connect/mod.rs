@@ -992,6 +992,29 @@ pub(crate) fn run_connect(
     Ok(())
 }
 
+/// A cloud URL is https with a real host, or plain http to the local machine.
+/// Parsed, not prefix-matched: `http://127.0.0.1.evil.com` and
+/// `http://localhost@evil.com` must not pass, because every hook sends the
+/// bearer token to this host.
+fn is_acceptable_cloud_url(url: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    match parsed.scheme() {
+        "https" => {
+            parsed.host_str().is_some()
+                && parsed.username().is_empty()
+                && parsed.password().is_none()
+        }
+        "http" => {
+            parsed.username().is_empty()
+                && parsed.password().is_none()
+                && matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+        }
+        _ => false,
+    }
+}
+
 /// Validate and resolve the `--cloud` arguments into a manifest [`CloudWiring`].
 /// The token must come from somewhere: `--cloud-token-file`, else the
 /// connecting shell's `UTEKE_CLOUD_TOKEN`. Its content is checked (non-empty,
@@ -999,23 +1022,27 @@ pub(crate) fn run_connect(
 /// the file themselves at run time.
 fn resolve_cloud_wiring(url: &str, token_file: Option<&str>) -> Result<CloudWiring, String> {
     let base_url = url.trim_end_matches('/').to_string();
-    if !base_url.starts_with("https://")
-        && !base_url.starts_with("http://127.0.0.1")
-        && !base_url.starts_with("http://localhost")
-    {
-        return Err("--cloud must be an http(s) URL, e.g. --cloud https://uteke.app".to_string());
+    if !is_acceptable_cloud_url(&base_url) {
+        return Err(
+            "--cloud must be an https URL (plain http only for localhost or 127.0.0.1), \
+             e.g. --cloud https://uteke.app"
+                .to_string(),
+        );
     }
     let token_from_file = match token_file {
         Some(path) => {
             let expanded = crate::config::Config::expand_tilde(path);
-            let p = std::path::Path::new(&expanded);
-            let content = std::fs::read_to_string(p)
-                .map_err(|e| format!("Cannot read the cloud token file {expanded}: {e}"))?;
+            // The hook commands run in whatever directory the agent uses later,
+            // so a relative path must be pinned to this shell's directory now.
+            let p = std::path::absolute(std::path::Path::new(&expanded))
+                .map_err(|e| format!("Cannot resolve the cloud token file {expanded}: {e}"))?;
+            let content = std::fs::read_to_string(&p)
+                .map_err(|e| format!("Cannot read the cloud token file {}: {e}", p.display()))?;
             let token = content.trim();
             if token.is_empty() {
-                return Err(format!("The cloud token file {expanded} is empty"));
+                return Err(format!("The cloud token file {} is empty", p.display()));
             }
-            Some(p.to_path_buf())
+            Some(p)
         }
         None => {
             let present = std::env::var(crate::commands::cloud::TOKEN_ENV)

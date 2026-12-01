@@ -687,6 +687,62 @@ fn cloud(url: &str, token_file: Option<&str>) -> super::CloudWiring {
 }
 
 #[test]
+fn cloud_url_must_be_https_or_the_local_machine_never_a_look_alike_host() {
+    for ok in [
+        "https://uteke.app",
+        "https://uteke.app/",
+        "http://127.0.0.1:8080",
+        "http://localhost",
+        "http://localhost:3000/",
+    ] {
+        let w = super::resolve_cloud_wiring(ok, Some(&token_file_path()))
+            .unwrap_or_else(|e| panic!("{ok}: {e}"));
+        assert_eq!(w.base_url, ok.trim_end_matches('/'));
+    }
+    for bad in [
+        "http://127.0.0.1.evil.com",
+        "http://localhost.evil.com",
+        "http://127.0.0.1@evil.com",
+        "http://localhost@evil.com",
+        "http://uteke.app",
+        "https://user:pw@uteke.app",
+        "ftp://uteke.app",
+        "uteke.app",
+        "",
+    ] {
+        assert!(
+            super::resolve_cloud_wiring(bad, Some(&token_file_path())).is_err(),
+            "{bad:?} must be refused"
+        );
+    }
+}
+
+/// A token file that exists, for tests that only care about the URL.
+fn token_file_path() -> String {
+    use std::sync::OnceLock;
+    static FILE: OnceLock<tempfile::NamedTempFile> = OnceLock::new();
+    let f = FILE.get_or_init(|| {
+        let f = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(f.path(), "tok\n").unwrap();
+        f
+    });
+    f.path().to_string_lossy().into_owned()
+}
+
+#[test]
+fn a_relative_token_file_is_pinned_to_an_absolute_path() {
+    // Hook commands run in the agent's directory, not the connecting shell's:
+    // a relative path baked into them would read an empty token there.
+    let name = format!("uteke-token-test-{}.tmp", std::process::id());
+    std::fs::write(&name, "tok\n").unwrap();
+    let w = super::resolve_cloud_wiring("https://uteke.app", Some(&name));
+    let _ = std::fs::remove_file(&name);
+    let path = w.unwrap().token_from_file.unwrap();
+    assert!(path.is_absolute(), "{path:?}");
+    assert!(path.ends_with(&name), "{path:?}");
+}
+
+#[test]
 fn cloud_connect_bakes_the_env_into_every_hook_command() {
     let h = home();
     let path = claude::ClaudeCode.config_path(h.path());
