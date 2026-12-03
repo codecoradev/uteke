@@ -36,7 +36,7 @@ fn read_draft(file: &str) -> Result<String, String> {
 }
 
 /// The first 12 hex digits of a package hash (`sha256:` left out).
-pub(crate) fn short(hash: &str) -> &str {
+fn short(hash: &str) -> &str {
     output::char_prefix(uteke_core::skill_package::hash_hex(hash), 12)
 }
 
@@ -92,7 +92,7 @@ fn render_index(r: &SkillIndexReport) -> Vec<String> {
     lines
 }
 
-pub(crate) fn severity(s: Severity) -> &'static str {
+fn severity(s: Severity) -> &'static str {
     match s {
         Severity::Error => "error",
         Severity::Warning => "warning",
