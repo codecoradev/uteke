@@ -222,6 +222,16 @@ impl Remote {
     }
 
     fn start_with(name: &str, embedding_base_url: &str) -> Self {
+        Self::start_in(name, embedding_base_url, None)
+    }
+
+    /// A remote serving a store the caller already prepared at `home` (e.g.
+    /// skills pre-indexed through the CLI before the server started).
+    fn start_with_home(name: &str, embedding_base_url: &str, home: &Path) -> Self {
+        Self::start_in(name, embedding_base_url, Some(home))
+    }
+
+    fn start_in(name: &str, embedding_base_url: &str, home: Option<&Path>) -> Self {
         let dir = TempDir::new(name);
         let port = free_port();
         let token = format!("cloud-test-token-{name}");
@@ -233,7 +243,10 @@ impl Remote {
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .arg("--auth-token")
             .arg(&token)
-            .env("UTEKE_HOME", dir.path())
+            .env(
+                "UTEKE_HOME",
+                home.map_or_else(|| dir.path().to_path_buf(), Path::to_path_buf),
+            )
             .env("UTEKE_NO_UPDATE_CHECK", "1")
             // An external embedder on a closed port: no ONNX runtime, no
             // model. Writes stay FTS-only, the API still answers.
@@ -625,5 +638,232 @@ fn a_cloud_wired_hook_routes_its_recall_to_the_remote() {
     assert!(
         !stdout.contains("deploy gate"),
         "the unwired hook must not see the remote's memory: {stdout}"
+    );
+}
+
+// ── skill cloud routing (#804 fase 2) ────────────────────────────────
+
+/// Write one minimal skill directory: a SKILL.md frontmatter plus body.
+fn write_skill(root: &Path, slug: &str, description: &str, body: &str) {
+    let dir = root.join(slug);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("SKILL.md"),
+        format!("---\nname: {slug}\ndescription: {description}\n---\n# {slug}\n{body}\n"),
+    )
+    .unwrap();
+}
+
+/// `uteke skill index <dir>` into `home` with the stub embedder: the same
+/// embedding env the server tests use, so no ONNX runtime is needed.
+fn index_skills(uteke_bin: &str, home: &Path, skills: &Path) {
+    let out = Command::new(uteke_bin)
+        .args(["skill", "index", &skills.to_string_lossy()])
+        .env("UTEKE_HOME", home)
+        .env("UTEKE_NO_UPDATE_CHECK", "1")
+        .env("ORT_LIB_PATH", "/nonexistent/uteke-test/libonnxruntime.so")
+        .env("UTEKE_EMBEDDING_BACKEND", "openai")
+        .env("UTEKE_EMBEDDING_BASE_URL", stub_url())
+        .env("UTEKE_EMBEDDING_MODEL", "cloud-e2e")
+        .env("UTEKE_EMBEDDING_DIMS", "768")
+        .env("UTEKE_EMBEDDING_API_KEY", "cloud-e2e-dummy-key")
+        .env_remove("UTEKE_BASE_URL")
+        .env_remove("UTEKE_CLOUD_TOKEN")
+        .env_remove("UTEKE_AUTH_TOKEN")
+        .output()
+        .expect("run uteke skill index");
+    assert!(
+        out.status.success(),
+        "skill index failed: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// One embedder stub per test that needs it (the thread lives for the test).
+fn stub_url() -> String {
+    start_embedder_stub(768)
+}
+
+#[test]
+fn cloud_env_routes_skill_reads_to_the_remote() {
+    // Pre-index two skills into the store the remote will serve: CLI and
+    // `uteke-serve` both resolve the store at UTEKE_HOME, so indexing through
+    // the CLI before the server starts seeds the remote library.
+    let seed = TempDir::new("skill-seed");
+    let home = seed.path().join("home");
+    let skills = seed.path().join("skills");
+    write_skill(
+        &skills,
+        "pdf-extract",
+        "Extract text and tables from PDF documents.",
+        "Pull text and tables out of PDF files.",
+    );
+    write_skill(
+        &skills,
+        "cooking",
+        "Plan weeknight dinners and scale recipes.",
+        "Help decide what to make for dinner.",
+    );
+    let uteke_bin = env!("CARGO_BIN_EXE_uteke").to_string();
+    index_skills(&uteke_bin, &home, &skills);
+
+    let remote = Remote::start_with_home("skill-route", &stub_url(), &home);
+    let cli = Cli::new("skill-route");
+
+    // 1. `skill search` reaches the remote and speaks its envelope.
+    let found = cli.json(Some(&remote), &["skill", "search", "--json", "pdf"]);
+    assert_eq!(as_object_str(&found, "mode"), "hybrid");
+    let hits = found["hits"].as_array().expect("search envelope has hits");
+    assert!(
+        hits.iter()
+            .any(|h| as_object_str(h, "slug") == "pdf-extract"),
+        "the remote skill must be found: {found}"
+    );
+
+    // 2. `skill list` returns the remote library (2 skills).
+    let listed = cli.json(Some(&remote), &["skill", "list", "--json"]);
+    assert_eq!(
+        listed["skills"].as_array().unwrap().len(),
+        2,
+        "the remote library has both skills: {listed}"
+    );
+
+    // 3. `skill show` answers the remote detail shape: no `source_path`.
+    let detail = cli.json(Some(&remote), &["skill", "show", "--json", "pdf-extract"]);
+    assert_eq!(as_object_str(&detail, "slug"), "pdf-extract");
+    assert!(
+        detail.get("source_path").is_none(),
+        "the remote shape never carries the server path: {detail}"
+    );
+
+    // 4. `skill similar` with draft text goes through the same wire.
+    let similar = cli.json(
+        Some(&remote),
+        &[
+            "skill",
+            "similar",
+            "--json",
+            "--text",
+            "extract text from pdf files",
+        ],
+    );
+    assert_eq!(
+        similar["source_embedded"].as_bool(),
+        Some(true),
+        "similar must run against the remote embedder: {similar}"
+    );
+
+    // 5. An unknown slug surfaces the remote's answer, not a local fallback.
+    let out = cli.run(
+        Some(&remote),
+        &["skill", "show", "--json", "no-such-skill-zz"],
+    );
+    assert!(
+        !out.status.success(),
+        "an unknown slug must fail the command"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("404"),
+        "the error must carry the remote's answer: {stderr}"
+    );
+
+    // 6. The local store stayed out of it: no cloud env, empty library. The
+    //    local shape is a bare array (the envelope is the remote's only).
+    let local = cli.json(None, &["skill", "list", "--json"]);
+    assert!(
+        local.as_array().unwrap().is_empty(),
+        "cloud mode must not leak into the local store: {local}"
+    );
+
+    // 7. Skill writes are local by design: with the cloud env set, `skill
+    //    index` still lands in the CLI's own store, and the remote is
+    //    untouched.
+    let local_skills = cli.dir.path().join("skills");
+    write_skill(
+        &local_skills,
+        "local-only",
+        "A skill of the personal library.",
+        "Personal library bytes.",
+    );
+    index_skills(&uteke_bin, &cli.dir.path().join("home"), &local_skills);
+    let local_list = cli.json(None, &["skill", "list", "--json"]);
+    assert_eq!(local_list.as_array().unwrap().len(), 1);
+    let remote_list = cli.json(Some(&remote), &["skill", "list", "--json"]);
+    assert_eq!(
+        remote_list["skills"].as_array().unwrap().len(),
+        2,
+        "the local index must not reach the remote: {remote_list}"
+    );
+}
+
+#[test]
+fn cloud_skill_reads_fail_loudly_when_the_remote_is_down() {
+    let port = free_port();
+    let cli = Cli::new("skill-down");
+    // Nothing listens on `port`: the routed read must fail with a clear
+    // error, not fall back to the local store.
+    let out = Command::new(env!("CARGO_BIN_EXE_uteke"))
+        .args(["skill", "search", "--json", "pdf"])
+        .env("UTEKE_HOME", cli.dir.path().join("home"))
+        .env("UTEKE_NO_UPDATE_CHECK", "1")
+        .env("ORT_LIB_PATH", "/nonexistent/uteke-test/libonnxruntime.so")
+        .env_remove("UTEKE_AUTH_TOKEN")
+        .env("UTEKE_BASE_URL", format!("http://127.0.0.1:{port}"))
+        .env("UTEKE_CLOUD_TOKEN", "cloud-test-token-down")
+        .env_remove("UTEKE_STRICT")
+        .output()
+        .expect("run uteke");
+    assert!(!out.status.success(), "an unreachable remote must fail");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("Cloud error"),
+        "the error must name the cloud failure: {stderr}"
+    );
+}
+
+#[test]
+fn doctor_reports_the_target_line() {
+    let remote = Remote::start("doctor-target");
+    let cli = Cli::new("doctor-target");
+
+    // With the cloud env set, doctor runs locally but reports the target.
+    let report = cli.json(Some(&remote), &["doctor", "--json"]);
+    let target = as_object_str(&report, "target");
+    assert!(
+        target.contains("Uteke Cloud") && target.contains(&remote.base_url),
+        "the target line must name the probed endpoint: {target}"
+    );
+
+    // Without it: local-only.
+    let local_report = cli.json(None, &["doctor", "--json"]);
+    assert!(
+        as_object_str(&local_report, "target").contains("local library"),
+        "no server configured must read as local: {local_report}"
+    );
+
+    // A configured but down endpoint is reported, never silently ignored.
+    let port = free_port();
+    let out = Command::new(env!("CARGO_BIN_EXE_uteke"))
+        .args(["doctor", "--json"])
+        .env("UTEKE_HOME", cli.dir.path().join("home"))
+        .env("UTEKE_NO_UPDATE_CHECK", "1")
+        .env("ORT_LIB_PATH", "/nonexistent/uteke-test/libonnxruntime.so")
+        .env_remove("UTEKE_AUTH_TOKEN")
+        .env("UTEKE_BASE_URL", format!("http://127.0.0.1:{port}"))
+        .env("UTEKE_CLOUD_TOKEN", "cloud-test-token-doctor")
+        .env_remove("UTEKE_STRICT")
+        .output()
+        .expect("run uteke doctor");
+    assert!(
+        out.status.success(),
+        "doctor must not fail on a down endpoint"
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let target = as_object_str(&report, "target");
+    assert!(
+        target.contains("unreachable"),
+        "a down endpoint must be visible in the target line: {target}"
     );
 }
