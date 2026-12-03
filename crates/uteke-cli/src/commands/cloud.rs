@@ -11,7 +11,7 @@
 //! Env unset → behavior unchanged. Env set but the token missing → warn and
 //! use the local store; `UTEKE_STRICT=1` turns that into a hard error.
 
-use crate::cli::{Cli, Commands, DocCommands, RoomCommands};
+use crate::cli::{Cli, Commands, DocCommands, RoomCommands, SkillCommands};
 use crate::output;
 use std::time::Duration;
 
@@ -90,6 +90,34 @@ fn routed(command: &Commands) -> bool {
             | Commands::Forget { .. }
             | Commands::Room { .. }
             | Commands::Doc { .. }
+            // Skill reads (#804 fase 2): the same REMOTE read-only wire the
+            // OSS server serves (`POST /skill/{search,list,show,similar}`).
+            | Commands::Skill {
+                command: SkillCommands::Search { .. }
+                    | SkillCommands::List { .. }
+                    | SkillCommands::Show { .. }
+                    | SkillCommands::Similar { .. },
+            }
+    )
+}
+
+/// Commands that keep running against the local store even with the cloud env
+/// set, instead of the "not supported in cloud mode" refusal. Two groups:
+/// - `doctor` (#804 fase 2): a local diagnostics report that additionally
+///   reports the configured target;
+/// - the skill library writes (`index`, `approve`, `record`, `lint`): the
+///   local library is personal (OSS); the team library is the cloud's via
+///   MCP/portal, and there is no upload wire — so these are local by design.
+pub(crate) fn runs_locally(command: &Commands) -> bool {
+    matches!(
+        command,
+        Commands::Doctor
+            | Commands::Skill {
+                command: SkillCommands::Index { .. }
+                    | SkillCommands::Approve { .. }
+                    | SkillCommands::Record { .. }
+                    | SkillCommands::Lint { .. },
+            }
     )
 }
 
@@ -105,8 +133,15 @@ fn command_name(command: &Commands) -> &'static str {
         Commands::Forget { .. } => "forget",
         Commands::Room { .. } => "room",
         Commands::Doc { .. } => "doc",
+        Commands::Doctor => "doctor",
+        Commands::Skill { .. } => "skill",
         _ => "this command",
     }
+}
+
+/// Wrapper for main.rs (sema gate: no visibility change on existing symbols).
+pub(crate) fn cloud_command_name(command: &Commands) -> &'static str {
+    command_name(command)
 }
 
 /// The HTTP client for the remote endpoint: bearer token on every request,
@@ -430,6 +465,7 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
         }
         Commands::Room { command } => run_room(cli, &client, base_url, ns, command)?,
         Commands::Doc { command } => run_doc(cli, &client, base_url, command)?,
+        Commands::Skill { command } => run_skill(cli, &client, base_url, command)?,
         _ => unreachable!("routed() gates every variant handled above"),
     }
     Ok(())
@@ -1145,6 +1181,262 @@ fn command_name_doc(command: &DocCommands) -> &'static str {
     }
 }
 
+/// Route a read-only skill operation to the cloud (#804 fase 2). The wire is
+/// `POST /api/v2/skill/{search,list,show,similar}` — the REMOTE read-only
+/// shapes `uteke_core::skill_remote` pins, which the OSS server serves and a
+/// cloud endpoint implements identically. `index`, `approve` and `record`
+/// never reach here: they run locally ([`runs_locally`]) because the local
+/// library is personal and there is no upload wire.
+#[allow(clippy::too_many_lines)]
+fn run_skill(
+    cli: &Cli,
+    client: &reqwest::blocking::Client,
+    base_url: &str,
+    command: &SkillCommands,
+) -> Result<(), String> {
+    let post = |path: &str, body: serde_json::Value| -> Result<serde_json::Value, String> {
+        let resp = client
+            .post(format!("{base_url}{path}"))
+            .json(&body)
+            .send()
+            .map_err(|e| format!("Cloud error: {e}"))?;
+        parse_json_value(resp)
+    };
+    // The envelope is the server's (`--json` prints it as-is; the local shapes
+    // differ: search wraps its hits, list omits `source_path`), so the human
+    // rendering works from the parsed remote types, not the local report ones.
+    match command {
+        SkillCommands::Search {
+            query,
+            limit,
+            mode,
+            approved,
+        } => {
+            let data = post(
+                "/api/v2/skill/search",
+                serde_json::json!({
+                    "query": query,
+                    "mode": mode,
+                    "limit": limit,
+                    "approved_only": approved,
+                }),
+            )?;
+            if cli.json {
+                println!("{data}");
+                return Ok(());
+            }
+            let hits: Vec<uteke_core::skill_library::SkillHit> =
+                serde_json::from_value(data["hits"].clone())
+                    .map_err(|e| format!("Parse error: {e}"))?;
+            super::skill::cloud_print_lines(super::skill::cloud_render_hits(&hits));
+        }
+        SkillCommands::List { status, limit } => {
+            let data = post(
+                "/api/v2/skill/list",
+                serde_json::json!({ "status": status, "limit": limit }),
+            )?;
+            if cli.json {
+                println!("{data}");
+                return Ok(());
+            }
+            let skills: Vec<uteke_core::skill_remote::SkillRemoteSummary> =
+                serde_json::from_value(data["skills"].clone())
+                    .map_err(|e| format!("Parse error: {e}"))?;
+            print_remote_list(&skills);
+        }
+        SkillCommands::Show { slug } => {
+            let data = post("/api/v2/skill/show", serde_json::json!({ "slug": slug }))?;
+            if cli.json {
+                println!("{data}");
+                return Ok(());
+            }
+            let detail: uteke_core::skill_remote::SkillRemoteDetail =
+                serde_json::from_value(data).map_err(|e| format!("Parse error: {e}"))?;
+            print_remote_show(&detail);
+        }
+        SkillCommands::Similar {
+            slug,
+            text,
+            file,
+            threshold,
+            limit,
+        } => {
+            let (subject, body) = match (slug, text, file) {
+                (Some(s), _, _) => (
+                    format!("'{s}'"),
+                    serde_json::json!({ "slug": s, "threshold": threshold, "limit": limit }),
+                ),
+                (None, Some(t), _) => (
+                    "the text".to_string(),
+                    serde_json::json!({ "text": t, "threshold": threshold, "limit": limit }),
+                ),
+                (None, None, Some(f)) => (
+                    "the text".to_string(),
+                    serde_json::json!({
+                        "text": super::skill::cloud_read_draft(f)?,
+                        "threshold": threshold,
+                        "limit": limit,
+                    }),
+                ),
+                (None, None, None) => {
+                    return Err(
+                        "Provide a skill slug, or --text <text>, or --file <path> (- for stdin)"
+                            .into(),
+                    );
+                }
+            };
+            let data = post("/api/v2/skill/similar", body)?;
+            if cli.json {
+                println!("{data}");
+                return Ok(());
+            }
+            let report: uteke_core::skill_library::SkillSimilarReport =
+                serde_json::from_value(data).map_err(|e| format!("Parse error: {e}"))?;
+            super::skill::cloud_print_lines(super::skill::cloud_render_similar(&subject, &report));
+        }
+        // `index`, `lint`, `approve`, `record` are refused by `routed()` and
+        // passed through to the local store by `runs_locally()` before `run`.
+        _ => unreachable!("routed() gates every skill variant handled above"),
+    }
+    Ok(())
+}
+
+/// Human rendering of a remote `skill list`: the same columns as the local
+/// one, minus `source_path` (the remote shape never carries the server path).
+fn print_remote_list(skills: &[uteke_core::skill_remote::SkillRemoteSummary]) {
+    if skills.is_empty() {
+        println!("The remote skill library is empty.");
+        return;
+    }
+    for s in skills {
+        println!(
+            "{:<28} {:<8} {}  {}",
+            output::char_prefix(&s.slug, 28),
+            s.status,
+            super::skill::cloud_short_hash(&s.hash),
+            output::char_prefix(s.description.as_deref().unwrap_or(""), 60)
+        );
+    }
+}
+
+/// Human rendering of a remote `skill show`: the local layout minus
+/// `source_path`.
+fn print_remote_show(d: &uteke_core::skill_remote::SkillRemoteDetail) {
+    let c = &d.current;
+    println!("{} ({})", d.slug, c.status);
+    println!("  hash:     {}", c.hash);
+    if let Some(o) = &d.owner {
+        println!("  owner:    {o}");
+    }
+    if let Some(n) = &c.name {
+        println!("  name:     {n}");
+    }
+    if let Some(desc) = &c.description {
+        println!("  about:    {desc}");
+    }
+    println!(
+        "  valid:    {}   pinned: {}   locked: {}",
+        c.valid, c.pinned, c.locked
+    );
+    match (&c.approved_at, &d.approved_hash) {
+        (Some(at), Some(_)) => println!(
+            "  approved: {at} by {}",
+            c.approved_by.as_deref().unwrap_or("-")
+        ),
+        _ => println!("  approved: no"),
+    }
+    for i in &c.issues {
+        println!(
+            "  {}: {} ({})",
+            super::skill::cloud_severity_label(i.severity),
+            i.message,
+            i.code
+        );
+    }
+    println!("  files ({}, {} bytes):", c.file_count, c.total_bytes);
+    for f in &c.files {
+        println!(
+            "    {}{}  {} bytes",
+            f.path,
+            if f.indexed { "" } else { " (hashed only)" },
+            f.bytes
+        );
+    }
+    println!(
+        "  usage:    recalled {}, loaded {}, succeeded {}, failed {}",
+        d.usage.recalled, d.usage.loaded, d.usage.succeeded, d.usage.failed
+    );
+    println!("  versions:");
+    for v in &d.versions {
+        println!(
+            "    {} {:<8} {}{}",
+            super::skill::cloud_short_hash(&v.hash),
+            v.status,
+            v.created_at,
+            if v.current { "  (current)" } else { "" }
+        );
+    }
+    println!("  ledger:");
+    for l in &d.ledger {
+        println!(
+            "    #{} {} {:<9} {} -> {} {}",
+            l.seq,
+            l.at,
+            l.action,
+            l.before_hash
+                .as_deref()
+                .map_or("-", super::skill::cloud_short_hash),
+            l.after_hash
+                .as_deref()
+                .map_or("-", super::skill::cloud_short_hash),
+            l.actor.as_deref().unwrap_or("")
+        );
+    }
+}
+
+/// One `Target:` line for `uteke doctor` (#804 fase 2): what this CLI talks
+/// to. `GET /api/v2/stats` is a CORE read, so a 200 identifies a live Uteke
+/// API endpoint; anything else is reported, never silently ignored.
+pub(crate) fn target_notice(store_override: Option<&str>) -> String {
+    let local = || {
+        if store_override.is_some() && env(BASE_URL_ENV).is_some() {
+            "Target: local library (--store overrides the configured server)".to_string()
+        } else {
+            "Target: local library (no server configured)".to_string()
+        }
+    };
+    match resolve(store_override) {
+        CloudDecision::Cloud(target) => match probe_stats(&target.base_url) {
+            Ok(()) => format!(
+                "Target: Uteke Cloud ({}) — team skill library available",
+                target.base_url
+            ),
+            Err(e) => format!(
+                "Target: Uteke Cloud ({}) — unreachable: {e}",
+                target.base_url
+            ),
+        },
+        CloudDecision::Local
+        | CloudDecision::LocalWithWarning(_)
+        | CloudDecision::StrictError(_) => local(),
+    }
+}
+
+/// Probe `{base}/api/v2/stats` (200 = a live Uteke API endpoint).
+fn probe_stats(base_url: &str) -> Result<(), String> {
+    let client = build_client()?;
+    let resp = client
+        .get(format!("{base_url}/api/v2/stats"))
+        .send()
+        .map_err(|e| format!("{e}"))?;
+    let status = resp.status();
+    if status.is_success() {
+        Ok(())
+    } else {
+        Err(format!("HTTP {status}"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1212,6 +1504,73 @@ mod tests {
             std::env::remove_var(TOKEN_ENV);
             std::env::remove_var(STRICT_ENV);
         }
+    }
+
+    #[test]
+    fn skill_routing_decisions() {
+        let search = Commands::Skill {
+            command: SkillCommands::Search {
+                query: "pdf".into(),
+                limit: 5,
+                mode: "hybrid".into(),
+                approved: false,
+            },
+        };
+        let list = Commands::Skill {
+            command: SkillCommands::List {
+                status: None,
+                limit: 50,
+            },
+        };
+        let show = Commands::Skill {
+            command: SkillCommands::Show {
+                slug: "pdf-extract".into(),
+            },
+        };
+        let similar = Commands::Skill {
+            command: SkillCommands::Similar {
+                slug: None,
+                text: Some("extract text".into()),
+                file: None,
+                threshold: None,
+                limit: 10,
+            },
+        };
+        assert!(routed(&search) && routed(&list) && routed(&show) && routed(&similar));
+
+        let index = Commands::Skill {
+            command: SkillCommands::Index {
+                dir: "skills".into(),
+                owner: None,
+                actor: None,
+            },
+        };
+        let approve = Commands::Skill {
+            command: SkillCommands::Approve {
+                reference: "pdf-extract@abcdef123456".into(),
+                actor: None,
+            },
+        };
+        let record = Commands::Skill {
+            command: SkillCommands::Record {
+                slug: "pdf-extract".into(),
+                event: "loaded".into(),
+            },
+        };
+        let lint = Commands::Skill {
+            command: SkillCommands::Lint { dir: None },
+        };
+        for local in [index, approve, record, lint] {
+            assert!(!routed(&local), "skill writes stay local");
+            assert!(
+                runs_locally(&local),
+                "skill writes pass through to the local store"
+            );
+        }
+        assert!(runs_locally(&Commands::Doctor));
+        assert!(!routed(&Commands::Doctor));
+        // Reads are routed, never passed through to a split-brain local run.
+        assert!(!runs_locally(&search));
     }
 
     #[test]

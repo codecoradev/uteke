@@ -14,13 +14,18 @@ pub(crate) fn run_doctor(cli: &Cli, uteke: &Uteke) -> Result<(), String> {
     let hooks = crate::connect::home_dir()
         .map(|h| crate::connect::hook_status(&h))
         .unwrap_or_default();
+    // What this CLI talks to (#804 fase 2): the configured cloud endpoint, or
+    // local-only. Probed, so a configured-but-down endpoint is visible here.
+    let target = super::cloud::target_notice(cli.store.as_deref());
     if cli.json {
         let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        value["target"] = serde_json::Value::String(target);
         if !hooks.is_empty() {
             value["agent_hooks"] = serde_json::to_value(&hooks).map_err(|e| e.to_string())?;
         }
         output::print_json(&value);
     } else {
+        println!("{target}");
         output::print_doctor_human(&report);
         crate::connect::print_hook_status(&hooks);
     }
