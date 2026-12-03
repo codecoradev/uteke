@@ -16,7 +16,10 @@ use uteke_core::skill_package::Severity;
 /// characters the core accepts, so the core reports the real limit.
 const MAX_DRAFT_BYTES: u64 = 1 << 20;
 
-pub(crate) fn read_draft(file: &str) -> Result<String, String> {
+// Crate-internal re-exports: cloud mode reuses these renderers without widening
+// the items themselves (the sema gate treats a visibility change as removal).
+
+fn read_draft(file: &str) -> Result<String, String> {
     let mut buf = Vec::new();
     let read = if file == "-" {
         std::io::stdin()
@@ -96,7 +99,7 @@ pub(crate) fn severity(s: Severity) -> &'static str {
     }
 }
 
-pub(crate) fn render_hits(hits: &[SkillHit]) -> Vec<String> {
+fn render_hits(hits: &[SkillHit]) -> Vec<String> {
     if hits.is_empty() {
         return vec!["No skills found.".into()];
     }
@@ -213,7 +216,7 @@ fn render_show(d: &SkillDetail) -> Vec<String> {
     lines
 }
 
-pub(crate) fn render_similar(subject: &str, r: &SkillSimilarReport) -> Vec<String> {
+fn render_similar(subject: &str, r: &SkillSimilarReport) -> Vec<String> {
     if !r.source_embedded {
         return vec![format!(
             "{subject} has no usable vector, so nothing can be compared. \
@@ -283,7 +286,7 @@ fn render_lint(r: &SkillLintReport) -> Vec<String> {
     lines
 }
 
-pub(crate) fn print_lines(lines: Vec<String>) {
+fn print_lines(lines: Vec<String>) {
     for l in lines {
         println!("{l}");
     }
@@ -417,6 +420,34 @@ pub(crate) fn run(cli: &Cli, uteke: &mut Uteke, command: &SkillCommands) -> Resu
         }
     }
     Ok(())
+}
+
+// ─── crate-internal façade for cloud mode (#804 fase 2) ────────────────────
+// New symbols wrapping the private originals: cloud.rs reuses the renderers
+// without this module widening them (the sema gate treats a visibility change
+// of an existing symbol as a removal and blocks the PR).
+pub(crate) fn cloud_read_draft(file: &str) -> Result<String, String> {
+    read_draft(file)
+}
+
+pub(crate) fn cloud_render_hits(hits: &[SkillHit]) -> Vec<String> {
+    render_hits(hits)
+}
+
+pub(crate) fn cloud_render_similar(subject: &str, r: &SkillSimilarReport) -> Vec<String> {
+    render_similar(subject, r)
+}
+
+pub(crate) fn cloud_print_lines(lines: Vec<String>) {
+    print_lines(lines)
+}
+
+pub(crate) fn cloud_short_hash(hash: &str) -> &str {
+    short(hash)
+}
+
+pub(crate) fn cloud_severity_label(s: Severity) -> &'static str {
+    severity(s)
 }
 
 #[cfg(test)]

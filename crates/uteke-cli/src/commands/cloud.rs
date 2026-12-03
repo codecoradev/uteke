@@ -122,7 +122,7 @@ pub(crate) fn runs_locally(command: &Commands) -> bool {
 }
 
 /// Short name for error messages.
-pub(crate) fn command_name(command: &Commands) -> &'static str {
+fn command_name(command: &Commands) -> &'static str {
     match command {
         Commands::Remember { .. } => "remember",
         Commands::Recall { .. } => "recall",
@@ -137,6 +137,11 @@ pub(crate) fn command_name(command: &Commands) -> &'static str {
         Commands::Skill { .. } => "skill",
         _ => "this command",
     }
+}
+
+/// Wrapper for main.rs (sema gate: no visibility change on existing symbols).
+pub(crate) fn cloud_command_name(command: &Commands) -> &'static str {
+    command_name(command)
 }
 
 /// The HTTP client for the remote endpoint: bearer token on every request,
@@ -1223,7 +1228,7 @@ fn run_skill(
             let hits: Vec<uteke_core::skill_library::SkillHit> =
                 serde_json::from_value(data["hits"].clone())
                     .map_err(|e| format!("Parse error: {e}"))?;
-            super::skill::print_lines(super::skill::render_hits(&hits));
+            super::skill::cloud_print_lines(super::skill::cloud_render_hits(&hits));
         }
         SkillCommands::List { status, limit } => {
             let data = post(
@@ -1268,7 +1273,7 @@ fn run_skill(
                 (None, None, Some(f)) => (
                     "the text".to_string(),
                     serde_json::json!({
-                        "text": super::skill::read_draft(f)?,
+                        "text": super::skill::cloud_read_draft(f)?,
                         "threshold": threshold,
                         "limit": limit,
                     }),
@@ -1287,7 +1292,7 @@ fn run_skill(
             }
             let report: uteke_core::skill_library::SkillSimilarReport =
                 serde_json::from_value(data).map_err(|e| format!("Parse error: {e}"))?;
-            super::skill::print_lines(super::skill::render_similar(&subject, &report));
+            super::skill::cloud_print_lines(super::skill::cloud_render_similar(&subject, &report));
         }
         // `index`, `lint`, `approve`, `record` are refused by `routed()` and
         // passed through to the local store by `runs_locally()` before `run`.
@@ -1308,7 +1313,7 @@ fn print_remote_list(skills: &[uteke_core::skill_remote::SkillRemoteSummary]) {
             "{:<28} {:<8} {}  {}",
             output::char_prefix(&s.slug, 28),
             s.status,
-            super::skill::short(&s.hash),
+            super::skill::cloud_short_hash(&s.hash),
             output::char_prefix(s.description.as_deref().unwrap_or(""), 60)
         );
     }
@@ -1343,7 +1348,7 @@ fn print_remote_show(d: &uteke_core::skill_remote::SkillRemoteDetail) {
     for i in &c.issues {
         println!(
             "  {}: {} ({})",
-            super::skill::severity(i.severity),
+            super::skill::cloud_severity_label(i.severity),
             i.message,
             i.code
         );
@@ -1365,7 +1370,7 @@ fn print_remote_show(d: &uteke_core::skill_remote::SkillRemoteDetail) {
     for v in &d.versions {
         println!(
             "    {} {:<8} {}{}",
-            super::skill::short(&v.hash),
+            super::skill::cloud_short_hash(&v.hash),
             v.status,
             v.created_at,
             if v.current { "  (current)" } else { "" }

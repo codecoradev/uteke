@@ -246,7 +246,7 @@ fn main() {
         if commands::cloud::runs_locally(&cli.command) {
             eprintln!(
                 "Cloud mode: '{}' runs against the local store.",
-                commands::cloud::command_name(&cli.command)
+                commands::cloud::cloud_command_name(&cli.command)
             );
         } else {
             tracing::info!("Cloud mode: routing via {}", target.base_url);
