@@ -1383,8 +1383,12 @@ fn print_remote_show(d: &uteke_core::skill_remote::SkillRemoteDetail) {
             l.seq,
             l.at,
             l.action,
-            l.before_hash.as_deref().map_or("-", super::skill::short),
-            l.after_hash.as_deref().map_or("-", super::skill::short),
+            l.before_hash
+                .as_deref()
+                .map_or("-", super::skill::cloud_short_hash),
+            l.after_hash
+                .as_deref()
+                .map_or("-", super::skill::cloud_short_hash),
             l.actor.as_deref().unwrap_or("")
         );
     }
