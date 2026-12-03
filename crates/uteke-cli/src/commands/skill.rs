@@ -16,7 +16,7 @@ use uteke_core::skill_package::Severity;
 /// characters the core accepts, so the core reports the real limit.
 const MAX_DRAFT_BYTES: u64 = 1 << 20;
 
-fn read_draft(file: &str) -> Result<String, String> {
+pub(crate) fn read_draft(file: &str) -> Result<String, String> {
     let mut buf = Vec::new();
     let read = if file == "-" {
         std::io::stdin()
@@ -33,7 +33,7 @@ fn read_draft(file: &str) -> Result<String, String> {
 }
 
 /// The first 12 hex digits of a package hash (`sha256:` left out).
-fn short(hash: &str) -> &str {
+pub(crate) fn short(hash: &str) -> &str {
     output::char_prefix(uteke_core::skill_package::hash_hex(hash), 12)
 }
 
@@ -89,14 +89,14 @@ fn render_index(r: &SkillIndexReport) -> Vec<String> {
     lines
 }
 
-fn severity(s: Severity) -> &'static str {
+pub(crate) fn severity(s: Severity) -> &'static str {
     match s {
         Severity::Error => "error",
         Severity::Warning => "warning",
     }
 }
 
-fn render_hits(hits: &[SkillHit]) -> Vec<String> {
+pub(crate) fn render_hits(hits: &[SkillHit]) -> Vec<String> {
     if hits.is_empty() {
         return vec!["No skills found.".into()];
     }
@@ -213,7 +213,7 @@ fn render_show(d: &SkillDetail) -> Vec<String> {
     lines
 }
 
-fn render_similar(subject: &str, r: &SkillSimilarReport) -> Vec<String> {
+pub(crate) fn render_similar(subject: &str, r: &SkillSimilarReport) -> Vec<String> {
     if !r.source_embedded {
         return vec![format!(
             "{subject} has no usable vector, so nothing can be compared. \
@@ -283,7 +283,7 @@ fn render_lint(r: &SkillLintReport) -> Vec<String> {
     lines
 }
 
-fn print_lines(lines: Vec<String>) {
+pub(crate) fn print_lines(lines: Vec<String>) {
     for l in lines {
         println!("{l}");
     }

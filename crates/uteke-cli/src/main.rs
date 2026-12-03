@@ -240,15 +240,25 @@ fn main() {
         }
     };
     if let Some(target) = &cloud_target {
-        tracing::info!("Cloud mode: routing via {}", target.base_url);
-        match commands::cloud::run(&cli, target) {
-            Ok(()) => {
-                if let Some(handle) = update_handle {
-                    let _ = handle.join();
+        // Local-by-design commands (`doctor`, the skill library writes) still
+        // run against the local store in cloud mode (#804 fase 2); everything
+        // else must route or fail loudly.
+        if commands::cloud::runs_locally(&cli.command) {
+            eprintln!(
+                "Cloud mode: '{}' runs against the local store.",
+                commands::cloud::command_name(&cli.command)
+            );
+        } else {
+            tracing::info!("Cloud mode: routing via {}", target.base_url);
+            match commands::cloud::run(&cli, target) {
+                Ok(()) => {
+                    if let Some(handle) = update_handle {
+                        let _ = handle.join();
+                    }
+                    return;
                 }
-                return;
+                Err(e) => exit::exit_with(exit::message_failure(&e)),
             }
-            Err(e) => exit::exit_with(exit::message_failure(&e)),
         }
     }
 
