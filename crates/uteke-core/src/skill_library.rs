@@ -146,7 +146,7 @@ BEGIN SELECT RAISE(ABORT, 'skill_ledger is append-only'); END;
 // ── Result types ──────────────────────────────────────────────────────────
 
 /// One version of a skill.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct SkillVersion {
     pub hash: String,
     pub status: String,
@@ -166,7 +166,7 @@ pub struct SkillVersion {
 }
 
 /// A skill in a listing: the current version in short.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct SkillSummary {
     pub slug: String,
     pub name: Option<String>,
@@ -180,7 +180,7 @@ pub struct SkillSummary {
 }
 
 /// Counters of one version.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct SkillUsage {
     pub recalled: i64,
     pub loaded: i64,
@@ -190,7 +190,7 @@ pub struct SkillUsage {
 }
 
 /// A row of the mutation ledger.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct LedgerEntry {
     pub seq: i64,
     pub at: String,
@@ -201,7 +201,7 @@ pub struct LedgerEntry {
 }
 
 /// An older version, in short.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct VersionLine {
     pub hash: String,
     pub status: String,
@@ -210,7 +210,7 @@ pub struct VersionLine {
 }
 
 /// Everything `skill show` knows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct SkillDetail {
     pub slug: String,
     pub source_path: String,
@@ -254,7 +254,7 @@ pub struct SkillIndexEntry {
 }
 
 /// A skill close to a skill that was just indexed.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct NearDuplicate {
     pub slug: String,
     pub other: String,
@@ -282,7 +282,7 @@ pub struct SkillIndexReport {
 }
 
 /// A skill found by `skill search`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct SkillHit {
     pub slug: String,
     pub name: Option<String>,
@@ -297,7 +297,7 @@ pub struct SkillHit {
 }
 
 /// A skill close to another skill or to a draft text.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct SkillSimilarHit {
     pub slug: String,
     pub name: Option<String>,
@@ -309,7 +309,7 @@ pub struct SkillSimilarHit {
 }
 
 /// Skills close to a skill or a draft text.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct SkillSimilarReport {
     /// The skill asked about; `None` for a draft text.
     pub source: Option<String>,
@@ -325,7 +325,7 @@ pub struct SkillSimilarReport {
 }
 
 /// The result of `skill approve`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct SkillApproval {
     pub slug: String,
     pub hash: String,
@@ -335,7 +335,7 @@ pub struct SkillApproval {
 }
 
 /// The result of linting a directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct SkillLintEntry {
     pub slug: String,
     pub path: Option<String>,
@@ -344,7 +344,7 @@ pub struct SkillLintEntry {
 }
 
 /// The result of `skill lint`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct SkillLintReport {
     pub scanned_dirs: usize,
     pub truncated: bool,
