@@ -1,0 +1,11 @@
+# Smithery registry manifest (registry.smithery.ai): the stdio command
+# Smithery installs and launches. The remote MCP variant of this server is
+# declared in server.json; keep the wording in sync with server.json and
+# gemini-extension.json.
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties: {}
+  commandFunction: |-
+    (config) => ({ command: 'uteke-mcp', args: [] })
