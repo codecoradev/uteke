@@ -1539,6 +1539,24 @@ The encoding is pinned by test vectors computed with tole's own function (see `s
 
 `uteke skill record <slug> <recalled|loaded|succeeded|failed>` adds one to a counter of the skill's current version (`skill_usage`); counters start again for a new version.
 
+### `uteke skill push` / `uteke skill pull`
+
+Move a skill package between this machine and Uteke Cloud. Both talk to the remote named by `UTEKE_BASE_URL` (the API base, `https://uteke.app/api/v2` for Uteke Cloud) with the key in `UTEKE_CLOUD_TOKEN`, as [cloud mode](configuration.md#cloud-mode-1791) does; neither opens the local store, and `--store` makes no difference. They need `UTEKE_BASE_URL` and the token, and fail with a message when either is missing.
+
+```bash
+export UTEKE_BASE_URL=https://uteke.app/api/v2 UTEKE_CLOUD_TOKEN=<key>
+
+uteke skill push ~/.claude/skills            # every skill under the directory, as drafts
+uteke skill push ./deploy-check --dry-run    # check and report, upload nothing
+uteke skill pull deploy-check --dir ~/.claude/skills
+```
+
+**push** reads each skill package, checks its `SKILL.md` with the rules of `skill lint`, and uploads it. Cloud answers with the package hash it computed; it has to equal the hash computed here (the same `sha256:` package hash `skill index` shows), otherwise the command fails and says so. A push always creates a **draft** version: an admin approves it in Cloud, and agents keep using the approved version until then. A package Cloud already holds (as the version in force or as a draft waiting for review) is reported `unchanged` and not uploaded again. Cloud stores text files only, so a package with a binary file is refused with the file's path. A skill that fails the lint, or a directory that cannot be read, does not stop the others: the command reports each and exits with an error when any failed.
+
+**pull** downloads the files of the **approved** version of one skill, checks that their package hash equals the approved hash Cloud reports, and only then writes `<dir>/<slug>` (default: the current directory). A hash that does not match, a skill without an approved version, or a path in the manifest that would leave the directory writes nothing. An existing `<dir>/<slug>` is replaced only with `--force`, and only when it holds a `SKILL.md`. The files are staged next to the target and moved into place, so a failure leaves no half-written skill.
+
+`POST /skill/upload` and `POST /skill/file`, which these commands use, are served by Uteke Cloud only (LAB); the read routes `skill search`, `list`, `show` and `similar` are the CORE part of the library.
+
 ## Graph API (#408, #542)
 
 ### Visualization

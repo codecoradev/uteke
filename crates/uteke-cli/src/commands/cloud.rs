@@ -42,7 +42,7 @@ pub(crate) struct CloudTarget {
     pub(crate) base_url: String,
 }
 
-fn env(name: &str) -> Option<String> {
+pub(crate) fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
@@ -118,7 +118,7 @@ fn command_name(command: &Commands) -> &'static str {
 /// misconfigured server, write into someone else's workspace). The timeouts
 /// are part of the contract with the caller — a build that loses them would
 /// hang on an unreachable remote — so a client build failure errors too.
-fn build_client() -> Result<reqwest::blocking::Client, String> {
+pub(crate) fn build_client() -> Result<reqwest::blocking::Client, String> {
     let mut builder = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
         .connect_timeout(Duration::from_secs(10));
@@ -142,7 +142,9 @@ fn build_client() -> Result<reqwest::blocking::Client, String> {
         .map_err(|e| format!("Failed to build the HTTP client for the remote: {e}"))
 }
 
-fn parse_json_value(resp: reqwest::blocking::Response) -> Result<serde_json::Value, String> {
+pub(crate) fn parse_json_value(
+    resp: reqwest::blocking::Response,
+) -> Result<serde_json::Value, String> {
     let status = resp.status();
     if !status.is_success() {
         let body = resp.text().unwrap_or_default();

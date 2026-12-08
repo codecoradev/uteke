@@ -844,6 +844,38 @@ pub enum SkillCommands {
         /// recalled, loaded, succeeded or failed
         event: String,
     },
+    /// Upload the skills under a directory to Uteke Cloud as draft versions
+    ///
+    /// Reads every skill directory under <dir> (or <dir> itself), checks its
+    /// SKILL.md with the local rules, and uploads the package. Cloud answers
+    /// with the package hash it computed; it must equal the local one. A
+    /// push always makes a draft: an admin approves it in Cloud. Talks to the
+    /// remote in UTEKE_BASE_URL with the key in UTEKE_CLOUD_TOKEN; the local
+    /// store is not opened. Files must be UTF-8 text.
+    Push {
+        /// Directory with skills, or a single skill directory
+        dir: String,
+        /// Check and report what would be uploaded, upload nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Download the approved version of a skill from Uteke Cloud
+    ///
+    /// Fetches the files of the approved version, checks that their package
+    /// hash equals the approved hash, and only then writes <dir>/<slug>.
+    /// Nothing is written when the hash differs or the skill has no approved
+    /// version. Talks to the remote in UTEKE_BASE_URL with the key in
+    /// UTEKE_CLOUD_TOKEN; the local store is not opened.
+    Pull {
+        /// Skill slug
+        slug: String,
+        /// Directory to put <slug> in (default: the current directory)
+        #[arg(long, default_value = ".")]
+        dir: String,
+        /// Replace <dir>/<slug> when it already holds a skill
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 /// Document subcommands (#411, #438).
