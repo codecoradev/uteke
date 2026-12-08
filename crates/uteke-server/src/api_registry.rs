@@ -646,7 +646,7 @@ pub const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         method: "POST",
         path: "/skill/search",
-        tier: Tier::Lab,
+        tier: Tier::Core,
         writes: false,
         description: "Search the personal skill library (#1731): the skills whose indexed files match `query` (at most 2000 characters), best first, one hit per skill with the file and snippet that matched. `mode` is `hybrid` (default), `semantic` or `fts`; `limit` is clamped to 1 to 50 (default 5); `approved_only` keeps only skills whose current version is approved. Hybrid falls back to keywords without the embedding model, `semantic` needs it (503 without); `hybrid` and `semantic` embed the query, so 429 when two embedding requests already run (`fts` never does). Skill files are not documents: they never appear in `/doc/*`. Nothing is written. Read-only.",
         request_type: Some("SkillSearchRequest"),
@@ -657,7 +657,7 @@ pub const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         method: "POST",
         path: "/skill/list",
-        tier: Tier::Lab,
+        tier: Tier::Core,
         writes: false,
         description: "List the skills of the personal library, by slug, with their current version (status, hash, validity, owner; never the server path it was indexed from). `status` keeps `draft` or `approved` skills; `limit` is clamped to 1 to 200 (default 50) and `total` counts the skills that match before the limit. Nothing is written. Read-only.",
         request_type: Some("SkillListRequest"),
@@ -668,7 +668,7 @@ pub const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         method: "POST",
         path: "/skill/show",
-        tier: Tier::Lab,
+        tier: Tier::Core,
         writes: false,
         description: "One skill: its current version (hash, status, validity and lint issues, file manifest), the hash a client may load (`approved_hash`), usage counters, the last 50 versions and the last 20 ledger rows. `slug` is at most 64 characters; 404 for an unknown skill. Nothing is written. Read-only.",
         request_type: Some("SkillShowRequest"),
@@ -679,7 +679,7 @@ pub const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         method: "POST",
         path: "/skill/similar",
-        tier: Tier::Lab,
+        tier: Tier::Core,
         writes: false,
         description: "Skills close to a skill (`slug`) or to a draft `text` that is not stored (at most 32768 characters; needs the embedding model, 503 without; 429 when two embedding requests already run). Compares the `SKILL.md` document vectors: `possible_duplicate` from 0.92, `similar_to` from 0.80, `threshold` overrides the floor, `limit` is clamped to 1 to 100 (default 10). Nothing is written. Read-only.",
         request_type: Some("SkillSimilarRequest"),
