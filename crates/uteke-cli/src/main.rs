@@ -104,7 +104,7 @@ fn main() {
             | Commands::View { .. }
     ) || matches!(
         &cli.command,
-        Commands::Skill { command } if commands::skill_cloud::handles(command)
+        Commands::Skill { command } if commands::cloud::skill_cloud::handles(command)
     );
     // Skip update check in subprocess/batch mode (e.g. benchmarks calling
     // `uteke recall` 1000× via subprocess). Env var set by benchmark scripts
@@ -195,9 +195,9 @@ fn main() {
             }
             std::process::exit(0);
         }
-        Commands::Skill { command } if commands::skill_cloud::handles(command) => {
+        Commands::Skill { command } if commands::cloud::skill_cloud::handles(command) => {
             // push and pull talk to Cloud only: no local store is opened.
-            if let Err(e) = commands::skill_cloud::run(&cli, command) {
+            if let Err(e) = commands::cloud::skill_cloud::run(&cli, command) {
                 exit::exit_with(exit::message_failure(&e));
             }
             std::process::exit(0);

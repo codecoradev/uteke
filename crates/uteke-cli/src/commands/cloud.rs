@@ -38,11 +38,16 @@ pub(crate) enum CloudDecision {
     StrictError(String),
 }
 
+// Skill push and pull live beside the cloud-mode helpers as a child module, so they use
+// `env`, `build_client` and `parse_json_value` without widening their visibility.
+#[path = "skill_cloud.rs"]
+pub(crate) mod skill_cloud;
+
 pub(crate) struct CloudTarget {
     pub(crate) base_url: String,
 }
 
-pub(crate) fn env(name: &str) -> Option<String> {
+fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
@@ -118,7 +123,7 @@ fn command_name(command: &Commands) -> &'static str {
 /// misconfigured server, write into someone else's workspace). The timeouts
 /// are part of the contract with the caller — a build that loses them would
 /// hang on an unreachable remote — so a client build failure errors too.
-pub(crate) fn build_client() -> Result<reqwest::blocking::Client, String> {
+fn build_client() -> Result<reqwest::blocking::Client, String> {
     let mut builder = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
         .connect_timeout(Duration::from_secs(10));
@@ -142,9 +147,7 @@ pub(crate) fn build_client() -> Result<reqwest::blocking::Client, String> {
         .map_err(|e| format!("Failed to build the HTTP client for the remote: {e}"))
 }
 
-pub(crate) fn parse_json_value(
-    resp: reqwest::blocking::Response,
-) -> Result<serde_json::Value, String> {
+fn parse_json_value(resp: reqwest::blocking::Response) -> Result<serde_json::Value, String> {
     let status = resp.status();
     if !status.is_success() {
         let body = resp.text().unwrap_or_default();

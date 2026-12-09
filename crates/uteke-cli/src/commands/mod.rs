@@ -22,7 +22,6 @@ mod remember;
 mod room;
 mod server;
 mod skill;
-pub(crate) mod skill_cloud;
 mod tags;
 mod timeline;
 mod update;

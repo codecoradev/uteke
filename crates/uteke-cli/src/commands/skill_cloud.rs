@@ -27,7 +27,7 @@ use uteke_core::skill_package::{
     package_hash, read_package,
 };
 
-use super::cloud::{BASE_URL_ENV, TOKEN_ENV, build_client, env, parse_json_value};
+use super::{BASE_URL_ENV, TOKEN_ENV, build_client, env, parse_json_value};
 use crate::cli::{Cli, SkillCommands};
 use crate::output;
 
