@@ -225,8 +225,12 @@ fn recall_for_prompt(
 
 /// Run `cmd` and collect its output, killing it after `deadline`.
 fn run_with_deadline(mut cmd: Command, deadline: Duration) -> Result<std::process::Output, String> {
+    // Both pipes are set here, not left to the caller: the error text of a
+    // failed recall comes from stderr, and an inherited one would reach the
+    // agent's own stderr.
     let mut child = cmd
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("recall did not start: {e}"))?;
     // Drain both pipes on threads: a full pipe would stall the child.
@@ -582,9 +586,7 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(3));
 
         let mut quick = Command::new("sh");
-        quick
-            .args(["-c", "printf hi; printf oops >&2"])
-            .stderr(Stdio::piped());
+        quick.args(["-c", "printf hi; printf oops >&2"]);
         let out = run_with_deadline(quick, Duration::from_secs(5)).unwrap();
         assert!(out.status.success());
         assert_eq!(out.stdout, b"hi");
