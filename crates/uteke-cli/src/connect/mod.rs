@@ -1024,8 +1024,8 @@ fn resolve_cloud_wiring(url: &str, token_file: Option<&str>) -> Result<CloudWiri
     let base_url = url.trim_end_matches('/').to_string();
     if !is_acceptable_cloud_url(&base_url) {
         return Err(
-            "--cloud must be an https URL (plain http only for localhost or 127.0.0.1), \
-             e.g. --cloud https://uteke.app"
+            "--cloud must be an https URL (plain http only for localhost or 127.0.0.1) and the API base, \
+             e.g. --cloud https://uteke.app/api/v2 for Uteke Cloud"
                 .to_string(),
         );
     }

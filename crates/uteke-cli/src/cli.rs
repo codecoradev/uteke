@@ -517,8 +517,9 @@ pub enum Commands {
         #[arg(long)]
         absolute_path: bool,
         /// Wire the hook commands to a remote endpoint (#1822): the hooks' uteke
-        /// calls then carry the cloud-mode environment (#1791), e.g.
-        /// --cloud https://uteke.app. Needs a token: --cloud-token-file, or
+        /// calls then carry the cloud-mode environment (#1791). The value is
+        /// the API base, e.g. --cloud https://uteke.app/api/v2 for Uteke Cloud.
+        /// Needs a token: --cloud-token-file, or
         /// UTEKE_CLOUD_TOKEN in this shell. Hook agents only (claude, codex,
         /// cursor).
         #[arg(long)]

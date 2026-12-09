@@ -4,8 +4,8 @@
 
 ### Added
 - **Cloud mode (#1791)**: with `UTEKE_BASE_URL` (and `UTEKE_CLOUD_TOKEN`) set, the CLI routes
-  memory, room and document commands to a remote endpoint (`https://uteke.app` or any server
-  speaking the same CORE wire) instead of the local store. Routed: `remember` (also `--room`),
+  memory, room and document commands to a remote endpoint (the API base, `https://uteke.app/api/v2` for
+  Uteke Cloud, or any server speaking the same CORE wire) instead of the local store. Routed: `remember` (also `--room`),
   `recall`, `search`, `list`, `get`, `stats`, `forget`, `room` (all subcommands except
   `consolidate`), and `doc` `create`/`get`/`list`/`children`/`search`/`delete`. Not routed
   commands refuse with a message instead of silently hitting the local store (#1439 lesson);
@@ -26,6 +26,13 @@
   2026-12-08 (contract change history, `kontrak-core-cloud`; Uteke Cloud issue #837), so their answer
   shape stays compatible with Uteke Cloud. Nothing changes in what they return; `docs/core-contract.json`
   is regenerated. Writing stays out of the contract: `skill index`, `approve` and `record` are not routes.
+
+### Fixed
+
+- `uteke connect <agent> --cloud` examples and its error message named `https://uteke.app`, which
+  makes every hooked command call `https://uteke.app/<route>` and get a 404. The value is the API
+  base, `https://uteke.app/api/v2` for Uteke Cloud; the help text, the error message and the cloud
+  mode entry above now say so.
 
 ### Docs
 
