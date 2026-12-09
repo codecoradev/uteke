@@ -1,3 +1,12 @@
+# Pull request hygiene: branch name, title, message standard, description sections.
+#
+# One job (`pr checks`) runs the checks one after another so a runner with little capacity is not
+# flooded. `edited` is in the trigger list so that fixing the title or description re-runs it.
+# The scripts live in scripts/ci/ and are tested by the `PR check scripts` job in ci.yml. Text from the
+# pull request (branch, title, body) reaches the shell only through environment variables, never
+# through a ${{ }} expression inside a script, so it cannot inject commands. The patterns and the
+# ignore list are read from the base branch, so a pull request cannot loosen its own gate.
+# Bot pull requests (Dependabot, Renovate, release automation) are exempt, as before.
 name: PR Checks
 
 on:
@@ -5,97 +14,70 @@ on:
     types: [opened, edited, synchronize, reopened]
     branches: [develop, main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  branch-naming:
-    name: Branch Naming
+  pr-checks:
+    name: pr checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: "!contains(fromJSON('[\"dependabot[bot]\", \"renovate[bot]\", \"github-actions[bot]\", \"app/dependabot\", \"app/renovate\"]'), github.event.pull_request.user.login)"
-    steps:
-      - name: Check branch name
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          echo "Checking branch: $HEAD_REF"
-
-          # Skip check for merge PRs from protected branches (develop → main)
-          if echo "$HEAD_REF" | grep -qE "^(develop|main)$"; then
-            echo "⏭️ Skipping branch naming check for protected branch: $HEAD_REF"
-            exit 0
-          fi
-
-          # Allowed prefixes (kebab-case)
-          ALLOWED="^(feat|fix|docs|chore|perf|security|refactor|test|build|ci)/"
-
-          if echo "$HEAD_REF" | grep -qE "$ALLOWED"; then
-            echo "✅ Branch name follows convention"
-          else
-            echo "::error::Branch name must start with one of: feat/, fix/, docs/, chore/, perf/, security/, refactor/, test/, build/, ci/"
-            echo "Example: fix/rrf-normalization, feat/namespace-memory"
-            echo "Current: $HEAD_REF"
-            exit 1
-          fi
-
-  pr-template:
-    name: PR Description
-    runs-on: ubuntu-latest
-    if: "!contains(fromJSON('[\"dependabot[bot]\", \"renovate[bot]\", \"github-actions[bot]\", \"app/dependabot\", \"app/renovate\"]'), github.event.pull_request.user.login)"
-    steps:
-      - name: Check PR body
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: |
-          echo "Checking PR description..."
-
-          # Check for required sections
-          MISSING=""
-
-          if ! echo "$PR_BODY" | grep -qi "## What"; then
-            MISSING="$MISSING\n  - ## What (description of the change)"
-          fi
-
-          if ! echo "$PR_BODY" | grep -qi "## Why"; then
-            MISSING="$MISSING\n  - ## Why (the problem you're solving)"
-          fi
-
-          if ! echo "$PR_BODY" | grep -qi "## Testing"; then
-            MISSING="$MISSING\n  - ## Testing (how you verified this works)"
-          fi
-
-          if [ -n "$MISSING" ]; then
-            echo "::error::PR description is missing required sections:$MISSING"
-            echo ""
-            echo "Please fill out the PR template. Copy it from:"
-            echo "https://github.com/codecoradev/uteke/blob/develop/.github/PULL_REQUEST_TEMPLATE.md"
-            exit 1
-          fi
-
-          echo "✅ PR description has required sections"
-
-  commit-conventional:
-    name: Conventional Commits
-    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Check PR title format
+      - name: Branch name
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: sh scripts/ci/branch-name.sh "$HEAD_REF"
+      - name: Title (Conventional Commits)
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: sh scripts/ci/pr-title.sh "$TITLE"
+      - name: Title, description and every commit message (message standard)
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          echo "Checking PR title: $PR_TITLE"
-
-          # Conventional Commits: type(scope): description
-          # Types: feat, fix, docs, chore, perf, refactor, test, build, ci, security
-          PATTERN="^(feat|fix|docs|chore|perf|refactor|test|build|ci|security)(\(.+\))?!?: .+"
-
-          if echo "$PR_TITLE" | grep -qE "$PATTERN"; then
-            echo "✅ PR title follows Conventional Commits"
-          else
-            echo "::error::PR title must follow Conventional Commits format"
-            echo "Expected: type(scope): short description"
-            echo "Example: fix(recall): handle empty query"
-            echo "Types: feat, fix, docs, chore, perf, refactor, test, build, ci, security"
-            echo "Current: $PR_TITLE"
-            exit 1
-          fi
+          # The patterns come from the base branch (the first pull request that adds the
+          # script falls back to its own copy).
+          patterns="$RUNNER_TEMP/message-patterns.sh"
+          git show "$BASE:scripts/ci/message-patterns.sh" > "$patterns" 2>/dev/null \
+            || cp scripts/ci/message-patterns.sh "$patterns"
+          bad=0
+          check() {
+            found="$(printf '%s\n' "$2" | sh "$patterns")"
+            if [ -n "$found" ]; then
+              echo "::error::message-standard: $1 has a line that is not allowed (see CONTRIBUTING.md)"
+              bad=1
+            fi
+          }
+          check "the pull request title" "$TITLE"
+          check "the pull request description" "$BODY"
+          for sha in $(git rev-list "$BASE..$HEAD"); do
+            check "commit $sha" "$(git log -1 --format=%B "$sha")"
+          done
+          exit "$bad"
+      - name: Description sections (What, Why, Testing)
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s\n' "$BODY" | sh scripts/ci/pr-body.sh -
+      - name: Size of the pull request (information only, no limit)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Prints the count only, never a warning or a failure for a size. What does not count is the
+          # ignore list of .cora.yaml, read from the base branch.
+          git show "$BASE:.cora.yaml" > "$RUNNER_TEMP/cora.yaml" 2>/dev/null || : > "$RUNNER_TEMP/cora.yaml"
+          for f in pr-size.sh cora-ignore-globs.sh; do
+            git show "$BASE:scripts/ci/$f" > "$RUNNER_TEMP/$f" 2>/dev/null || cp "scripts/ci/$f" "$RUNNER_TEMP/$f"
+          done
+          sh "$RUNNER_TEMP/pr-size.sh" "$BASE" "$HEAD" "$RUNNER_TEMP/cora.yaml"
