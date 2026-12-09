@@ -146,7 +146,9 @@ Types: `feat`, `fix`, `chore`, `docs`, `perf`, `refactor`, `test`, `build`, `ci`
 
 Common scopes: `recall`, `remember`, `server`, `cli`, `fts5`, `vector`, `embed`, `schema`, `store`, `consolidate`, `search`.
 
-**Fill out the PR template.** The body must contain `## What`, `## Why` and `## Testing` headers (CI checks for them). The more specific, the faster the review.
+**Fill out the PR template.** The body must contain `## What`, `## Why` and `## Testing` headers (CI checks for them, and each needs text under it). The more specific, the faster the review.
+
+**No AI attribution.** Commit messages, the PR title and the PR body must not carry a `Co-Authored-By:` trailer, a `Claude-Session:` trailer, a `claude.ai/code` link or a "Generated with …" line. The `pr checks` job reads the title, the body and every commit of the PR and fails on them (patterns in `scripts/ci/message-patterns.sh`, read from the base branch).
 
 **Open a draft PR early** if you want feedback mid-flight. Mark "Ready for review" when done.
 

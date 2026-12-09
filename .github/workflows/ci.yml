@@ -21,6 +21,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets
 
+  pr-check-scripts:
+    name: PR check scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Self-test of scripts/ci
+        run: sh scripts/ci/selftest.sh
+
   release-notes-check:
     name: Release Notes Template
     runs-on: ubuntu-latest
