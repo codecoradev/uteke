@@ -306,7 +306,8 @@ fn verify(files: &[PackageFile], approved_hash: &str) -> Result<(), String> {
 /// Write the package to `target`. The files go to a sibling directory first
 /// and are moved into place, so a failure half way leaves no half-written
 /// skill. An existing `target` is replaced only with `force`, and only when it
-/// looks like a skill (it holds a `SKILL.md`) or is empty.
+/// looks like a skill (it holds a `SKILL.md`) or is empty; it is kept aside until
+/// the new one is in place and put back if the move fails.
 fn write_package(target: &Path, files: &[PackageFile], force: bool) -> Result<(), String> {
     let parent = target
         .parent()
@@ -343,15 +344,42 @@ fn write_package(target: &Path, files: &[PackageFile], force: bool) -> Result<()
         }
         fs::write(&dest, &f.bytes).map_err(|e| format!("cannot write {}: {e}", dest.display()))?;
     }
-    if replacing {
-        fs::remove_dir_all(target)
-            .map_err(|e| format!("cannot replace {}: {e}", target.display()))?;
-    }
+    // The old skill is moved aside, not deleted, until the new one is in place:
+    // if the move fails the old one goes back, so a failed pull never loses a
+    // skill the user may have edited.
+    let backup = if replacing {
+        let b = tempfile::Builder::new()
+            .prefix(".uteke-old-")
+            .tempdir_in(parent)
+            .map_err(|e| format!("cannot stage in {}: {e}", parent.display()))?
+            .keep();
+        // Only the unique name is wanted; renaming onto an existing directory
+        // fails on Windows, so the placeholder goes first.
+        let _ = fs::remove_dir(&b);
+        fs::rename(target, &b).map_err(|e| {
+            let _ = fs::remove_dir_all(&b);
+            format!("cannot replace {}: {e}", target.display())
+        })?;
+        Some(b)
+    } else {
+        None
+    };
     let staged = staging.keep();
-    fs::rename(&staged, target).map_err(|e| {
+    if let Err(e) = fs::rename(&staged, target) {
         let _ = fs::remove_dir_all(&staged);
-        format!("cannot move the skill into {}: {e}", target.display())
-    })
+        if let Some(b) = &backup {
+            let _ = fs::remove_dir(target);
+            let _ = fs::rename(b, target);
+        }
+        return Err(format!(
+            "cannot move the skill into {}: {e}",
+            target.display()
+        ));
+    }
+    if let Some(b) = backup {
+        let _ = fs::remove_dir_all(b);
+    }
+    Ok(())
 }
 
 fn pull(
@@ -522,6 +550,12 @@ mod tests {
         assert_eq!(fs::read_to_string(target.join("SKILL.md")).unwrap(), "old");
         write_package(&target, &[pf("SKILL.md", "new")], true).unwrap();
         assert_eq!(fs::read_to_string(target.join("SKILL.md")).unwrap(), "new");
+        // The old skill was kept aside only while the swap ran: nothing is left.
+        let left: Vec<_> = fs::read_dir(root.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(left, vec!["deploy".to_string()]);
     }
 
     #[test]
