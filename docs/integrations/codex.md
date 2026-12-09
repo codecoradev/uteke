@@ -19,7 +19,7 @@ Three entries in `~/.codex/hooks.json` (`$CODEX_HOME/hooks.json` when
 | Codex event | Runs | Does |
 |---|---|---|
 | `SessionStart` | `uteke hook-run session-start --agent codex` | Prints the project's memories (a budgeted recall pack inside a `<uteke-stored-data>` block); Codex adds plain stdout as developer context. |
-| `UserPromptSubmit` | `uteke hook-run prompt --agent codex` | Queues the prompt as a `user` turn. |
+| `UserPromptSubmit` | `uteke hook-run prompt --agent codex` | Queues the prompt as a `user` turn; with `[hooks] prompt_recall = true` it also adds memories that match the prompt (see [Agent Hooks](../configuration.md#agent-hooks-hooks)). |
 | `Stop` | `uteke hook-run stop --agent codex` | Queues `last_assistant_message` as an `assistant` turn. Prints nothing (Codex rejects plain text on `Stop`). |
 
 Each entry has a `command` for macOS and Linux and a `commandWindows` for

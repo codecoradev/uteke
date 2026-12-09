@@ -14,6 +14,13 @@
 - **`uteke init claude` puts the rule in `CLAUDE.md`** - it adds the same rule to an existing `CLAUDE.md`
   (a bare link to `UTEKE.md` is not read into the session) and prints the section when there is none;
   `uteke doctor` suggests `uteke connect` when no agent hooks are installed.
+- **Opt-in recall on every prompt** - `[hooks] prompt_recall = true` (global `uteke.toml` only; a project file
+  cannot set it) makes the `UserPromptSubmit` hook of Claude Code and Codex recall for the prompt text: strict
+  matches only, at most 5 memories and 1500 characters, each memory once per session, nothing for a prompt
+  under 12 characters or a slash command, given up after 8 seconds. It is for agents that do not call the
+  memory tools on their own; session-start recall only knows the folder name. Off by default because a cold
+  start costs about 3 to 4 seconds per new prompt (0.02 s for a repeated one; a running `uteke-serve` removes
+  the model load). Works without `[capture]`.
 - **Cloud mode (#1791)**: with `UTEKE_BASE_URL` (and `UTEKE_CLOUD_TOKEN`) set, the CLI routes
   memory, room and document commands to a remote endpoint (`https://uteke.app` or any server
   speaking the same CORE wire) instead of the local store. Routed: `remember` (also `--room`),

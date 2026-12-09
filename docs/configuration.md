@@ -308,6 +308,29 @@ alone (it is retried, then marked failed after `max_attempts`) and the sessions 
 it still run; a 429 or a 5xx still stops the run. Keep `lease_minutes` above the time
 the longest session takes: every chunk is one request of up to two minutes.
 
+## Agent Hooks (`[hooks]`)
+
+Global file only. Read by `uteke hook-run`, the command the hooks of `uteke connect` run.
+
+```toml
+[hooks]
+prompt_recall = false   # opt-in: recall memories for every prompt, not only at session start
+```
+
+With `prompt_recall = true` the `UserPromptSubmit` hook (Claude Code and Codex; Cursor's prompt hook
+cannot add context) recalls for the text of each prompt and adds what matches to the context, in the same
+`<uteke-stored-data>` block as the session-start recall. It is deliberately small and quiet: `--strict`
+(confident vector matches only, so an unrelated prompt adds nothing), at most 5 memories and 1500
+characters, each memory once per session (the ids already shown are kept in
+`~/.codecora/uteke/hook-seen/`, files older than a week are removed), and no recall for a prompt under 12
+characters or a slash command. The query is the first 400 characters of the prompt.
+
+**Cost.** A prompt that needs a new query embedding takes about 3 to 4 seconds on a cold start (measured on
+2 cores, debug build: model load plus embedding), because each hook is a fresh process; an identical
+repeated query is 0.02 s from the embedding cache. A running `uteke-serve` removes the model load (the hook
+routes through it). Recall gives up after 8 seconds, short of the 10 seconds the agents allow the hook,
+logs it to `~/.codecora/uteke/hook.log` and lets the prompt through. This is why it is off by default.
+
 ## Recall Threshold
 
 The `[recall]`, `[tier]`, `[dream]`, `[lifecycle]`, `[embed_fallback]` and `[doc_similarity]` sections are read the same way by the CLI, `uteke-serve` and `uteke-mcp` (the global `uteke.toml`, then the project file with its untrusted keys stripped, then the `UTEKE_RECALL_*`, `UTEKE_GRAPH_*` and `UTEKE_EMBED_FALLBACK_*` variables). `uteke_recall` over MCP, and MCP over HTTP, use `[recall] min_score` / `min_score_strict` as the floor and `default_strategy` as the strategy when a call gives none, exactly like `POST /recall`. With no `[recall]` section the defaults equal the built-ins, so nothing changes.
@@ -503,6 +526,7 @@ A project directory can be an untrusted clone, so `.uteke/uteke.toml` is **not**
 - the whole `[lifecycle]`, `[dream]`, `[aging]` and `[maintenance]` sections: they set the thresholds of the cycles that deprecate or delete memories (`deprecated_ttl_days`, `max_deprecate_percent`, `soft_delete_only`, the aging age, the auto-dream switch), and a cloned repository must not choose them for your store
 - the whole `[server]` section (`enabled`, `host`, `port`, `auth_token`, `read_only_token`, `cors_origins`, `allowed_hosts`)
 - the whole `[rooms]` section (a cloned repository must not loosen the room id rule)
+- the whole `[hooks]` section (a cloned repository must not make your prompts query your store)
 
 Everything else (store path, namespace, logging, `[recall]` and `[tier]` tuning, ...) can be set per project. To trust a project file completely, set `UTEKE_TRUST_PROJECT_CONFIG=1`. The CLI and `uteke-serve` apply the same rules and the same per-key merge.
 
