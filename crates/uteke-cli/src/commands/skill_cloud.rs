@@ -410,6 +410,17 @@ fn pull(
              it can be pulled"
         )
     })?;
+    // `approved_hash`, `current` and `/skill/file` all describe the version in
+    // force. If Cloud ever names another hash for `current`, the files below
+    // would not be the approved ones, so stop with a clear reason.
+    if let Some(current) = detail["current"]["hash"].as_str()
+        && current != approved
+    {
+        return Err(format!(
+            "the version in force of {slug} is {current}, not the approved {approved}; \
+             nothing was written"
+        ));
+    }
     let manifest = detail["current"]["files"]
         .as_array()
         .or_else(|| detail["files"].as_array())
@@ -679,6 +690,18 @@ mod tests {
         let out = tempfile::tempdir().unwrap();
         let err = pull(&cli(), &client(), &base, "deploy", out.path(), false).unwrap_err();
         assert!(err.contains("unsafe path"), "{err}");
+        assert_eq!(fs::read_dir(out.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn pull_stops_when_the_version_in_force_is_not_the_approved_one() {
+        let base = mock_cloud(|_, _| {
+            json!({"slug": "deploy", "approved_hash": "sha256:aaa",
+                   "current": {"hash": "sha256:bbb", "files": []}})
+        });
+        let out = tempfile::tempdir().unwrap();
+        let err = pull(&cli(), &client(), &base, "deploy", out.path(), false).unwrap_err();
+        assert!(err.contains("not the approved"), "{err}");
         assert_eq!(fs::read_dir(out.path()).unwrap().count(), 0);
     }
 
