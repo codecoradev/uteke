@@ -171,7 +171,7 @@ Uteke gives all of them one long-term memory that runs on your own machine:
 
 Products and projects built on Uteke:
 
-- [Otake](https://github.com/igun997/otake) — a Notion-like knowledge base in Rust (desktop app + server) that uses Uteke as its default knowledge engine for search by meaning and similar notes.
+- [Otake](https://github.com/igun997/otake) — a Notion-like knowledge base in Rust (desktop app + server) that uses Uteke as its default knowledge engine: search by meaning, similar notes, and the memory of its workspace agent.
 
 Building something with Uteke? Open a PR and add yours.
 
