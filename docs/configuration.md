@@ -57,15 +57,15 @@ backend = "usearch"
 ## Cloud Mode (#1791)
 
 With `UTEKE_BASE_URL` set, the CLI routes memory, room and document commands to a remote
-endpoint (for example `https://uteke.app`) instead of the local store, authenticated with
+endpoint (for Uteke Cloud, `https://uteke.app/api/v2`: the value is the API base, every command adds its path to it) instead of the local store, authenticated with
 `UTEKE_CLOUD_TOKEN`. The remote speaks the same wire as `uteke-serve` — the CORE subset the
 [contract](https://github.com/codecoradev/uteke) pins with uteke-cloud — so the same commands
 work against your own server or against Uteke Cloud:
 
 ```bash
 # Route memory/room/doc commands to Uteke Cloud
-UTEKE_BASE_URL=https://uteke.app UTEKE_CLOUD_TOKEN=<token> uteke room recall project:uteke --limit 3
-UTEKE_BASE_URL=https://uteke.app UTEKE_CLOUD_TOKEN=<token> uteke remember --room project:uteke "deployment note"
+UTEKE_BASE_URL=https://uteke.app/api/v2 UTEKE_CLOUD_TOKEN=<token> uteke room recall project:uteke --limit 3
+UTEKE_BASE_URL=https://uteke.app/api/v2 UTEKE_CLOUD_TOKEN=<token> uteke remember --room project:uteke "deployment note"
 ```
 
 - **Routed commands**: `remember` (also with `--room`), `recall`, `search`, `list`, `get`,

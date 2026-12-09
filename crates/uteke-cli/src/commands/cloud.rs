@@ -38,6 +38,11 @@ pub(crate) enum CloudDecision {
     StrictError(String),
 }
 
+// Skill push and pull live beside the cloud-mode helpers as a child module, so they use
+// `env`, `build_client` and `parse_json_value` without widening their visibility.
+#[path = "skill_cloud.rs"]
+pub(crate) mod skill_cloud;
+
 pub(crate) struct CloudTarget {
     pub(crate) base_url: String,
 }

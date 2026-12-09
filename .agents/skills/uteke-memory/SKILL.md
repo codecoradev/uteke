@@ -74,6 +74,8 @@ Version: **0.24.2** — SQLite + HNSW vector index (usearch default, or vecq) + 
 | `uteke skill lint [DIR]` | Check SKILL.md frontmatter (a directory, or the indexed library) | |
 | `uteke skill approve <SLUG>@<HASH>` | Record the approved package hash, the trust anchor clients check before loading | `--actor` |
 | `uteke skill record <SLUG> <EVENT>` | Count recalled / loaded / succeeded / failed on the current version | |
+| `uteke skill push <DIR>` | Upload the skills under a directory to Uteke Cloud as drafts (needs `UTEKE_BASE_URL` + `UTEKE_CLOUD_TOKEN`; an admin approves in Cloud); lint first, hash must match Cloud's | `--dry-run` |
+| `uteke skill pull <SLUG>` | Download the approved version from Uteke Cloud into `<dir>/<slug>`, written only when its package hash equals `approved_hash` | `--dir`, `--force` |
 
 ### Knowledge Graph
 

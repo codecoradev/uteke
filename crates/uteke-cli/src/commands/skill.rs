@@ -415,6 +415,10 @@ pub(crate) fn run(cli: &Cli, uteke: &mut Uteke, command: &SkillCommands) -> Resu
                 );
             }
         }
+        // `main` sends these two to `skill_cloud` before a store is opened.
+        SkillCommands::Push { .. } | SkillCommands::Pull { .. } => {
+            return Err("skill push and skill pull talk to Uteke Cloud only".to_string());
+        }
     }
     Ok(())
 }

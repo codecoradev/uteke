@@ -12,6 +12,11 @@
   `--store` keeps a run local; a missing token warns and falls back (or fails under
   `UTEKE_STRICT=1`); refused requests always fail the command. Verified end-to-end against a
   live API server.
+- **`uteke skill push` and `uteke skill pull` (contract Amendment 5)**: `push <dir>` lints the skill
+  packages under a directory and uploads them to Uteke Cloud as drafts, failing when Cloud's package
+  hash differs from the local one and skipping a package Cloud already holds; `pull <slug>` downloads
+  the approved version, checks its package hash against `approved_hash` and writes `<dir>/<slug>` only
+  when they match. Both use `UTEKE_BASE_URL` and `UTEKE_CLOUD_TOKEN` and never open the local store.
 
 ### Changed
 
