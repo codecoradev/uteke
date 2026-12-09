@@ -44,3 +44,7 @@ old build; the gap was the implicit task (CI setup, deploy script, refactor: 0/3
 for three of them) and above all remembering without being asked (0/6). A different model or a
 session with many other tools may behave differently, so re-run it per model before trusting a
 number.
+
+A run counts only when the Claude Code session finished and reported a result. A logged-out `claude`,
+a crash or a timeout is recorded with an `error` field, left out of the totals (`--compare` says how many)
+and tried again on the next run of the same label, so it can never read as "correctly made no call".

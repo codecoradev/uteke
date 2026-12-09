@@ -49,11 +49,14 @@ def run_one(claude, mcp_bin, scenario, models_dir, model, max_turns, timeout):
                "--verbose", "--max-turns", str(max_turns)]
         if model:
             cmd += ["--model", model]
+        error = None
         try:
-            out = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout).stdout
+            proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+            out, err = proc.stdout, proc.stderr
         except subprocess.TimeoutExpired as e:
             out = (e.stdout or b"").decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
-        calls, cost = [], 0.0
+            err, error = "", f"timeout after {timeout}s"
+        calls, cost, result = [], 0.0, None
         for line in out.splitlines():
             try:
                 ev = json.loads(line)
@@ -64,8 +67,18 @@ def run_one(claude, mcp_bin, scenario, models_dir, model, max_turns, timeout):
                     if block.get("type") == "tool_use":
                         calls.append(block["name"].split("__")[-1])
             if ev.get("type") == "result":
+                result = ev
                 cost = ev.get("total_cost_usd", 0.0)
-        return calls, cost
+        # A run counts only if the session finished and said so. Hitting
+        # --max-turns still counts (the model did act); a logged-out CLI, a crash
+        # or a timeout leaves no calls, and "no calls" must not read as "correctly
+        # did not call".
+        if error is None:
+            if result is None:
+                error = "no result event: " + (err.strip()[-300:] or f"exit code {proc.returncode}")
+            elif result.get("is_error") and result.get("subtype") != "error_max_turns":
+                error = "session error: " + str(result.get("result") or result.get("subtype"))[:300]
+        return calls, cost, error
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -81,6 +94,10 @@ def verdict(expect, calls):
 
 
 def evaluate(args):
+    if shutil.which(args.claude) is None:
+        sys.exit(f"cannot find the claude CLI '{args.claude}' (use --claude)")
+    if not os.path.isfile(args.mcp):
+        sys.exit(f"--mcp {args.mcp} is not a file")
     scenarios = [json.loads(l) for l in open(HERE / "scenarios.jsonl") if l.strip()]
     if args.only:
         scenarios = [s for s in scenarios if s["id"] in args.only.split(",")]
@@ -88,25 +105,36 @@ def evaluate(args):
     out_path.parent.mkdir(exist_ok=True)
     done = set()
     if out_path.exists():
-        done = {(r["id"], r["sample"]) for r in map(json.loads, open(out_path))}
+        # Failed runs are not done: a rerun tries them again.
+        done = {(r["id"], r["sample"]) for r in map(json.loads, open(out_path)) if not r.get("error")}
     models = args.models_dir or os.path.expanduser("~/.codecora/uteke/models")
     with open(out_path, "a") as f:
         for s in scenarios:
             for k in range(args.samples):
                 if (s["id"], k) in done:
                     continue
-                calls, cost = run_one(args.claude, args.mcp, s, models if os.path.isdir(models) else None,
-                                      args.model, args.max_turns, args.timeout)
+                calls, cost, error = run_one(args.claude, args.mcp, s, models if os.path.isdir(models) else None,
+                                             args.model, args.max_turns, args.timeout)
                 row = {"id": s["id"], "sample": k, "expect": s["expect"], "calls": calls,
-                       "ok": verdict(s["expect"], calls), "cost_usd": cost}
+                       "ok": None if error else verdict(s["expect"], calls), "cost_usd": cost}
+                if error:
+                    row["error"] = error
                 f.write(json.dumps(row) + "\n")
                 f.flush()
-                print(s["id"], k, s["expect"], calls, "OK" if row["ok"] else "MISS", flush=True)
+                print(s["id"], k, s["expect"], calls, f"ERROR ({error})" if error else
+                      "OK" if row["ok"] else "MISS", flush=True)
 
 
 def summarize(path):
-    rows = [json.loads(l) for l in open(path)]
-    res = {}
+    """Counts of ok runs per expectation. Failed runs (an `error` field) are left
+    out of the totals and counted in res["errors"]; the latest row of a
+    (scenario, sample) wins, so a rerun replaces its failed row."""
+    latest = {}
+    for r in map(json.loads, open(path)):
+        latest[(r["id"], r["sample"])] = r
+    rows = list(latest.values())
+    res = {"errors": sum(1 for r in rows if r.get("error"))}
+    rows = [r for r in rows if not r.get("error")]
     for kind in ("recall", "none", "remember"):
         rs = [r for r in rows if r["expect"] == kind]
         res[kind] = (sum(r["ok"] for r in rs), len(rs))
@@ -119,7 +147,8 @@ def compare(paths):
     for p in paths:
         r = summarize(p)
         print(f"{os.path.basename(p):28s} {r['recall'][0]:>10d}/{r['recall'][1]:<9d} "
-              f"{r['none'][0]:>14d}/{r['none'][1]:<12d} {r['remember'][0]:>5d}/{r['remember'][1]:<4d} ${r['cost']:.2f}")
+              f"{r['none'][0]:>14d}/{r['none'][1]:<12d} {r['remember'][0]:>5d}/{r['remember'][1]:<4d} ${r['cost']:.2f}"
+              + (f"  ({r['errors']} failed runs left out)" if r["errors"] else ""))
 
 
 if __name__ == "__main__":
