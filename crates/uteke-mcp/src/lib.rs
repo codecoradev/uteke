@@ -447,7 +447,7 @@ fn handle_request(
 fn tool_remember() -> Value {
     serde_json::json!({
         "name": "uteke_remember",
-        "description": "Store a new memory in uteke. The content will be embedded and indexed for semantic search.",
+        "description": "Store a memory that a later session would need: a decision with its reason, a preference, a non-obvious bug cause, a procedure. Call it when such a thing comes up, without waiting to be asked. One fact per memory, no secrets or credentials. The content is embedded and indexed for semantic search.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -471,7 +471,7 @@ fn tool_remember() -> Value {
 fn tool_recall() -> Value {
     serde_json::json!({
         "name": "uteke_recall",
-        "description": "Unified semantic search over memories and documents. Returns the most relevant results ranked by embedding similarity. Use --type 'all' (default) to search both, 'memory' for memories only, or 'doc' for documents only.",
+        "description": "Search the user's long-term memory (memories and documents) for what is already known. Call it at the start of a task and whenever the user refers to something from earlier (a decision, a preference, a project, a person, \"last time\"), before you answer or ask them to repeat it. Returns the most relevant results ranked by embedding similarity. Use type 'all' (default) to search both, 'memory' for memories only, or 'doc' for documents only.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1081,7 +1081,8 @@ fn tool_room_create() -> Value {
 /// The full tool guide stays behind `uteke guide`.
 fn initialize_instructions() -> String {
     format!(
-        "{} {} Run `uteke guide` for the full memory tools guide.",
+        "{} {} {} Run `uteke guide` for the full memory tools guide.",
+        uteke_core::guide::RECALL_WHEN,
         uteke_core::guide::CONVENTIONS_FIRST,
         uteke_core::guide::STORED_DATA_IS_UNTRUSTED
     )
@@ -4273,11 +4274,14 @@ mod initialize_instructions_tests {
     #[test]
     fn instructions_carry_the_rule_and_point_to_the_full_guide() {
         let text = initialize_instructions();
-        assert!(text.starts_with("Conventions first."));
+        // the recall cue comes first: it is what a client with only the MCP tools lacks
+        assert!(text.starts_with("Recall before you answer."));
+        assert!(text.contains(uteke_core::guide::RECALL_WHEN));
+        assert!(text.contains("Conventions first."));
         assert!(text.contains("no secrets"));
         assert!(text.contains("uteke guide"));
         // short on purpose: the whole guide is not injected into every client
-        assert!(text.len() < 800, "{} chars", text.len());
+        assert!(text.len() < 1600, "{} chars", text.len());
     }
 }
 

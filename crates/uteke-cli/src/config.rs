@@ -132,6 +132,19 @@ impl Default for MaintenanceConfig {
     }
 }
 
+/// Agent hook settings (`[hooks]`). Global file only: a cloned repository's
+/// `.uteke/uteke.toml` cannot set this section.
+#[derive(serde::Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct HooksConfig {
+    /// Recall memories for every prompt the user sends, not only at session
+    /// start. The `UserPromptSubmit` hook runs a strict, small recall for the
+    /// prompt text and adds what matches to the agent's context. Off by
+    /// default: a cold start costs a few seconds per prompt unless a uteke
+    /// server is running, so it is opt-in.
+    pub prompt_recall: bool,
+}
+
 /// Full uteke configuration, loaded from `uteke.toml`.
 #[derive(serde::Deserialize, Clone)]
 #[serde(default)]
@@ -148,6 +161,8 @@ pub struct Config {
     pub server: ServerConfig,
     pub limits: LimitsConfig,
     pub maintenance: MaintenanceConfig,
+    /// `[hooks]`: what the agent lifecycle hooks do beyond their defaults.
+    pub hooks: HooksConfig,
     /// Enable background update notification on startup. Default: true.
     /// Set to `false` to disable.
     #[serde(default = "default_true")]
@@ -176,6 +191,7 @@ impl Default for Config {
             server: ServerConfig::default(),
             limits: LimitsConfig::default(),
             maintenance: MaintenanceConfig::default(),
+            hooks: HooksConfig::default(),
             update_check: true,
             doctor_footer: true,
         }
@@ -581,6 +597,15 @@ fn set_namespace_in_toml(content: &str, namespace: &str) -> String {
 #[allow(unsafe_code)]
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn prompt_recall_is_off_unless_the_hooks_section_turns_it_on() {
+        assert!(!Config::default().hooks.prompt_recall);
+        let off: Config = toml::from_str("[recall]\nmin_score = 0.3\n").unwrap();
+        assert!(!off.hooks.prompt_recall);
+        let on: Config = toml::from_str("[hooks]\nprompt_recall = true\n").unwrap();
+        assert!(on.hooks.prompt_recall);
+    }
+
     use super::*;
 
     /// Resolve `toml` as the global layer (every key allowed).

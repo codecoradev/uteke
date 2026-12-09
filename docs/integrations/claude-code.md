@@ -10,8 +10,12 @@ uteke connect claude             # install (run again to refresh)
 uteke disconnect claude          # remove exactly what connect added
 ```
 
-`uteke init claude` is separate: it sets up the MCP server and the skill. Use
-both if you want the tools and the automatic hooks.
+`uteke init claude` is separate: it writes `UTEKE.md` (the CLI commands) and adds a
+"Uteke Memory" section to an existing `CLAUDE.md` with the rule for when to recall and
+remember (it prints the section when there is no `CLAUDE.md`). The MCP server is wired
+separately, in `.mcp.json` (see [MCP setup](../mcp.md#claude-code)). With the MCP tools
+alone the model decides whether to call memory and often does not, so use the MCP tools
+and the automatic hooks together.
 
 ## What it installs
 
@@ -20,7 +24,7 @@ Three entries in `~/.claude/settings.json` under `hooks`:
 | Claude Code event | Runs | Does |
 |---|---|---|
 | `SessionStart` | `uteke hook-run session-start` | Recalls memories for the project (the last part of the session's `cwd`) as a budgeted context pack and prints them inside a `<uteke-stored-data>` block, marked as reference data; Claude Code adds that output to the context. Prints nothing when nothing matches. |
-| `UserPromptSubmit` | `uteke hook-run prompt` | Queues the prompt as a `user` turn (`uteke capture`). |
+| `UserPromptSubmit` | `uteke hook-run prompt` | Queues the prompt as a `user` turn (`uteke capture`). With `[hooks] prompt_recall = true` it also recalls memories that match the prompt (see [Recall on every prompt](#recall-on-every-prompt)). |
 | `Stop` | `uteke hook-run stop` | Queues `last_assistant_message` as an `assistant` turn. |
 
 Each entry runs a guarded command:
@@ -62,6 +66,21 @@ hold a path that differs per machine. Run `connect` without the flag to go back 
 `PATH` form. `disconnect` removes the entries either way, by the manifest
 (`~/.codecora/uteke/connect/claude.json`, which records the path when the flag was used).
 Without the flag the entries and the manifest are exactly what earlier versions wrote.
+
+## Recall on every prompt
+
+Session-start recall is keyed by the folder name, so it cannot know what a later prompt is about. If the
+agent does not call the memory tools itself, turn on per-prompt recall in the global `uteke.toml`:
+
+```toml
+[hooks]
+prompt_recall = true
+```
+
+Each prompt is then matched against the store; confident hits are added to the context in the same
+`<uteke-stored-data>` block, each memory once per session, and nothing is added when nothing matches. It
+works without `[capture]`. It costs a few seconds per new prompt on a cold start (see
+[Agent Hooks](../configuration.md#agent-hooks-hooks)); with a running `uteke-serve` the hook routes through it.
 
 ## Capture must be on
 

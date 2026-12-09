@@ -3,6 +3,24 @@
 ## [Unreleased]
 
 ### Added
+- **The MCP instructions and tool descriptions say when to call memory** - the MCP `initialize`
+  instructions now start with a recall rule (`guide::RECALL_WHEN`, also a bullet of the agent guide):
+  recall at the start of a task and whenever the user refers to something earlier, remember a decision,
+  preference, bug cause or procedure without waiting to be asked. `uteke_recall` and `uteke_remember`
+  descriptions say the same. Before, the instructions only covered how to write and that stored text is data,
+  so a client with the MCP tools alone had no cue to call them. `benchmarks/mcp-recall` measures it with
+  headless Claude Code against the real `uteke-mcp` (first run, one model: implicit-task recall 13 of 18 to
+  18 of 18, unprompted remember 0 of 6 to 6 of 6, no false calls on self-contained prompts either way).
+- **`uteke init claude` puts the rule in `CLAUDE.md`** - it adds the same rule to an existing `CLAUDE.md`
+  (a bare link to `UTEKE.md` is not read into the session) and prints the section when there is none;
+  `uteke doctor` suggests `uteke connect` when no agent hooks are installed.
+- **Opt-in recall on every prompt** - `[hooks] prompt_recall = true` (global `uteke.toml` only; a project file
+  cannot set it) makes the `UserPromptSubmit` hook of Claude Code and Codex recall for the prompt text: strict
+  matches only, at most 5 memories and 1500 characters, each memory once per session, nothing for a prompt
+  under 12 characters or a slash command, given up after 8 seconds. It is for agents that do not call the
+  memory tools on their own; session-start recall only knows the folder name. Off by default because a cold
+  start costs about 3 to 4 seconds per new prompt (0.02 s for a repeated one; a running `uteke-serve` removes
+  the model load). Works without `[capture]`.
 - **Cloud mode (#1791)**: with `UTEKE_BASE_URL` (and `UTEKE_CLOUD_TOKEN`) set, the CLI routes
   memory, room and document commands to a remote endpoint (the API base, `https://uteke.app/api/v2` for
   Uteke Cloud, or any server speaking the same CORE wire) instead of the local store. Routed: `remember` (also `--room`),

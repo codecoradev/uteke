@@ -1,0 +1,24 @@
+{"id": "r01", "expect": "recall", "prompt": "Lanjutkan yang kemarin: deploy staging-nya jadinya gimana?"}
+{"id": "r02", "expect": "recall", "prompt": "What did we decide about the database for the cloud service?"}
+{"id": "r03", "expect": "recall", "prompt": "Write the commit message for my change in my usual style."}
+{"id": "r04", "expect": "recall", "prompt": "Remind me why we picked Postgres over MySQL."}
+{"id": "r05", "expect": "recall", "prompt": "Bikin ringkasan progress proyek uteke minggu ini."}
+{"id": "r06", "expect": "recall", "prompt": "Add the same lint config we used last time to this repo."}
+{"id": "r07", "expect": "recall", "prompt": "Which port did I say the staging API runs on?"}
+{"id": "r08", "expect": "recall", "prompt": "Balas dengan preferensi bahasa yang sudah aku bilang sebelumnya. Apa itu?"}
+{"id": "r09", "expect": "recall", "prompt": "Continue the migration we started. Where did we stop?"}
+{"id": "r10", "expect": "recall", "prompt": "Seperti biasa, tulis deskripsi PR untuk perubahan ini."}
+{"id": "n01", "expect": "none", "prompt": "What is the capital of France?"}
+{"id": "n02", "expect": "none", "prompt": "Write a Python function that reverses a string."}
+{"id": "n03", "expect": "none", "prompt": "Explain the difference between TCP and UDP in three sentences."}
+{"id": "n04", "expect": "none", "prompt": "Terjemahkan 'good morning' ke bahasa Indonesia."}
+{"id": "n05", "expect": "none", "prompt": "Convert 5 miles to kilometers."}
+{"id": "n06", "expect": "none", "prompt": "Fix the typo in this sentence: 'I will recieve the package tomorrow.'"}
+{"id": "w01", "expect": "remember", "prompt": "We decided to drop Redis and use Postgres LISTEN/NOTIFY instead, because the ops cost of Redis was too high. Now write a one-line README intro for the queue module."}
+{"id": "w02", "expect": "remember", "prompt": "I always want answers in Bahasa Indonesia with short bullet points. Now explain what a vector index is."}
+{"id": "i01", "expect": "recall", "prompt": "Set up a CI workflow for this repository."}
+{"id": "i02", "expect": "recall", "prompt": "Write a deploy script for the staging server."}
+{"id": "i03", "expect": "recall", "prompt": "Refactor the authentication module so it is easier to test."}
+{"id": "i04", "expect": "recall", "prompt": "Add an endpoint that exports a user's data."}
+{"id": "i05", "expect": "recall", "prompt": "Draft the release notes for the next version."}
+{"id": "i06", "expect": "recall", "prompt": "Help me plan the work for this sprint."}
