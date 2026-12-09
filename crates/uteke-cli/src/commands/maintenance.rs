@@ -23,6 +23,14 @@ pub(crate) fn run_doctor(cli: &Cli, uteke: &Uteke) -> Result<(), String> {
     } else {
         output::print_doctor_human(&report);
         crate::connect::print_hook_status(&hooks);
+        if hooks.is_empty() {
+            // With the MCP tools alone the model decides whether to call memory, and
+            // often does not. The hooks recall at session start without that choice.
+            println!(
+                "\nTip: no agent hooks are installed. `uteke connect claude|codex|cursor` recalls the \
+                 project's memories at session start, so memory does not depend on the model choosing to call it."
+            );
+        }
     }
     Ok(())
 }

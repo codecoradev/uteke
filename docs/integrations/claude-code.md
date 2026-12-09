@@ -10,8 +10,12 @@ uteke connect claude             # install (run again to refresh)
 uteke disconnect claude          # remove exactly what connect added
 ```
 
-`uteke init claude` is separate: it sets up the MCP server and the skill. Use
-both if you want the tools and the automatic hooks.
+`uteke init claude` is separate: it writes `UTEKE.md` (the CLI commands) and adds a
+"Uteke Memory" section to an existing `CLAUDE.md` with the rule for when to recall and
+remember (it prints the section when there is no `CLAUDE.md`). The MCP server is wired
+separately, in `.mcp.json` (see [MCP setup](../mcp.md#claude-code)). With the MCP tools
+alone the model decides whether to call memory and often does not, so use the MCP tools
+and the automatic hooks together.
 
 ## What it installs
 

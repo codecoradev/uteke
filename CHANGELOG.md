@@ -3,6 +3,17 @@
 ## [Unreleased]
 
 ### Added
+- **The MCP instructions and tool descriptions say when to call memory** - the MCP `initialize`
+  instructions now start with a recall rule (`guide::RECALL_WHEN`, also a bullet of the agent guide):
+  recall at the start of a task and whenever the user refers to something earlier, remember a decision,
+  preference, bug cause or procedure without waiting to be asked. `uteke_recall` and `uteke_remember`
+  descriptions say the same. Before, the instructions only covered how to write and that stored text is data,
+  so a client with the MCP tools alone had no cue to call them. `benchmarks/mcp-recall` measures it with
+  headless Claude Code against the real `uteke-mcp` (first run, one model: implicit-task recall 13 of 18 to
+  18 of 18, unprompted remember 0 of 6 to 6 of 6, no false calls on self-contained prompts either way).
+- **`uteke init claude` puts the rule in `CLAUDE.md`** - it adds the same rule to an existing `CLAUDE.md`
+  (a bare link to `UTEKE.md` is not read into the session) and prints the section when there is none;
+  `uteke doctor` suggests `uteke connect` when no agent hooks are installed.
 - **Cloud mode (#1791)**: with `UTEKE_BASE_URL` (and `UTEKE_CLOUD_TOKEN`) set, the CLI routes
   memory, room and document commands to a remote endpoint (`https://uteke.app` or any server
   speaking the same CORE wire) instead of the local store. Routed: `remember` (also `--room`),
