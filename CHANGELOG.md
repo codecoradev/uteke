@@ -13,6 +13,15 @@
   `UTEKE_STRICT=1`); refused requests always fail the command. Verified end-to-end against a
   live API server.
 
+### Changed
+
+- **The skill read routes are CORE (contract Amendment 5)**: `POST /skill/search`, `/skill/list`,
+  `/skill/show` and `/skill/similar` and the MCP tools `uteke_skill_search`, `uteke_skill_list`,
+  `uteke_skill_show` and `uteke_skill_similar` moved from LAB to CORE on the owner's order of
+  2026-12-08 (contract change history, `kontrak-core-cloud`; Uteke Cloud issue #837), so their answer
+  shape stays compatible with Uteke Cloud. Nothing changes in what they return; `docs/core-contract.json`
+  is regenerated. Writing stays out of the contract: `skill index`, `approve` and `record` are not routes.
+
 ### Docs
 
 - **The LongMemEval comparison chart and table are on the 470 answerable questions, with both metrics** -

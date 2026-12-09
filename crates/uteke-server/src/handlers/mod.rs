@@ -303,8 +303,10 @@ fn handler_for(method: &str, path: &str) -> Option<Handler> {
 /// so there is no second copy of "which requests embed" here (#1753). A body
 /// that does not decode embeds nothing: its handler answers the 400.
 ///
-/// Only LAB routes are listed: the memory recall routes are CORE, and a new
-/// 429 there would change the CORE contract.
+/// Only LAB routes and the skill read routes are listed: the skill reads were
+/// gated before they became CORE (Amendment 5), so their 429 is part of their
+/// contract; the memory recall routes are CORE, and a new 429 there would
+/// change the CORE contract.
 ///
 /// # Errors
 ///

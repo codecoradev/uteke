@@ -1458,7 +1458,7 @@ front-matter included, under a slug taken from the file path. For a lossless
 round trip of documents (slug, title, hierarchy, content) use
 `uteke export --full` and `uteke import --full`.
 
-## Skill Library Commands (#1731, LAB)
+## Skill Library Commands (#1731; search, list, show and similar are CORE)
 
 The personal skill library: index the skills of this machine, find the few that fit a task, spot near-duplicates and record which exact version a human approved. A skill is a directory with a `SKILL.md` (YAML frontmatter with `name` and `description`, then the instructions) and any reference files below it; the directory name is the slug (lower-case letters, digits and single hyphens, at most 64 characters). The shared registry (a pool across users, GitHub ingest, team sharing) stays in Cloud. The tables use the Cloud names (`skills`, `skill_versions`, `skill_usage`, `skill_ledger`), so moving a library there is a copy.
 
