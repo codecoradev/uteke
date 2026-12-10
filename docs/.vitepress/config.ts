@@ -15,7 +15,10 @@ export default createConfig({
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
     ['meta', { name: 'twitter:image', content: 'https://raw.githubusercontent.com/codecoradev/uteke/main/docs/assets/uteke-social-preview.png' }],
   ],
-  ignoreDeadLinks: true,
+  // Dead-link gate: only links that deliberately escape the docs root and point
+  // at repo files (`../benchmarks/...`, `../SECURITY.md`) are exempt; every
+  // link inside docs/ must resolve, or the build fails.
+  ignoreDeadLinks: [/^(\.\/)?\.\./],
   sidebar: [
     {
       text: 'Getting Started',
