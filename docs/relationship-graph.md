@@ -40,11 +40,11 @@ The `--related` flag includes connected memories in the result. `--depth` contro
 
 ## Use Cases
 
-- **Knowledge evolution** — track when information changes and what it replaces
-- **Conflict detection** — find contradictions in your knowledge base
-- **Context enrichment** — automatically pull in related context during recall
+- **Knowledge evolution**: track when information changes and what it replaces
+- **Conflict detection**: find contradictions in your knowledge base
+- **Context enrichment**: automatically pull in related context during recall
 
 ## See Also
 
-- [Time-Travel Queries](/time-travel) — temporal filtering for memory snapshots
-- [CLI Reference](/cli-reference) — full command options
+- [Time-Travel Queries](/time-travel): temporal filtering for memory snapshots
+- [CLI Reference](/cli-reference): full command options

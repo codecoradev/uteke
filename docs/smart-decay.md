@@ -49,9 +49,9 @@ uteke aging cleanup --older-than-days 180 --yes
 
 Never-accessed memories are classified as **Cold**. Tier thresholds and boost are configurable via the `[tier]` config section.
 
-Pinned memories bypass aging entirely — they stay in the store regardless of access patterns.
+Pinned memories bypass aging entirely: they stay in the store regardless of access patterns.
 
 ## See Also
 
-- [Installation](/install) — install uteke
-- [CLI Reference](/cli-reference) — full command options
+- [Installation](/install): install uteke
+- [CLI Reference](/cli-reference): full command options
