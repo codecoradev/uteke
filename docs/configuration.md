@@ -10,9 +10,9 @@ Uteke supports `uteke.toml` configuration with layered resolution.
 
 Uteke searches for config in this order. Last match wins (highest priority):
 
-1. **(built-in defaults)** — Hardcoded defaults
-2. **`~/.codecora/uteke/uteke.toml`** — Global user-level config
-3. **`.uteke/uteke.toml`** — Project-level (in current working directory)
+1. **(built-in defaults)**: Hardcoded defaults
+2. **`~/.codecora/uteke/uteke.toml`**: Global user-level config
+3. **`.uteke/uteke.toml`**: Project-level (in current working directory)
 
 Config file path is auto-resolved (no `--config` flag). Layered merge: each file overlays the previous, with field-level granularity (only keys explicitly present override).
 
@@ -58,8 +58,8 @@ backend = "usearch"
 
 With `UTEKE_BASE_URL` set, the CLI routes memory, room and document commands to a remote
 endpoint (for Uteke Cloud, `https://uteke.app/api/v2`: the value is the API base, every command adds its path to it) instead of the local store, authenticated with
-`UTEKE_CLOUD_TOKEN`. The remote speaks the same wire as `uteke-serve` — the CORE subset the
-[contract](https://github.com/codecoradev/uteke) pins with uteke-cloud — so the same commands
+`UTEKE_CLOUD_TOKEN`. The remote speaks the same wire as `uteke-serve`: the CORE subset the
+[contract](https://github.com/codecoradev/uteke) pins with uteke-cloud; so the same commands
 work against your own server or against Uteke Cloud:
 
 ```bash
@@ -72,12 +72,12 @@ UTEKE_BASE_URL=https://uteke.app/api/v2 UTEKE_CLOUD_TOKEN=<token> uteke remember
   `stats`, `forget`, every `room` subcommand except `room consolidate`, and `doc`
   `create`/`get`/`list`/`children`/`search`/`delete`.
 - **Not routed**: everything else (`dream`, `graph`, `doctor`, `import`, …) refuses with a
-  clear message instead of silently hitting the local store — running them against the wrong
+  clear message instead of silently hitting the local store; running them against the wrong
   database would split the data (#1439 lesson applied to the cloud target).
 - **`--store` stays local-only**: passing it keeps the run local even when the env is set.
 - **No silent fallback**: if `UTEKE_CLOUD_TOKEN` is missing, the command warns and uses the
   local store; set `UTEKE_STRICT=1` to make that a hard error instead. A refused request
-  (401 and friends) always fails the command — nothing lands in the local store.
+  (401 and friends) always fails the command: nothing lands in the local store.
 - **Recall flags**: flags with no wire field on the remote (`--salience`, `--recency`,
   `--related`, `--depth`, `--where`) are refused with a message, not dropped silently (#1332).
 - Env unset → behavior unchanged (local store).
@@ -143,7 +143,7 @@ Things to know:
 
 Configure the embedding backend. Three backends are supported:
 
-- **`onnx`** (default) — fully offline, EmbeddingGemma Q4, 768d. Zero API keys, zero network.
+- **`onnx`** (default): fully offline, EmbeddingGemma Q4, 768d. Zero API keys, zero network.
 - **`openai`** — OpenAI `text-embedding-3-small` (1536d) or `text-embedding-3-large` (3072d). Requires API key.
 - **`ollama`** — local Ollama server with models like `nomic-embed-text` (768d) or `mxbai-embed-large` (1024d). No API key, runs on `http://localhost:11434`.
 
@@ -198,7 +198,7 @@ UTEKE_ALLOW_DIM_MISMATCH=1 uteke repair
 ## Embed Fallback
 
 When the primary embedding backend fails (model not found, OOM, network error),
-uteke can transparently retry with a fallback endpoint. This is opt-in — if
+uteke can transparently retry with a fallback endpoint. This is opt-in: if
 unconfigured, no cloud calls are made.
 
 ```toml
@@ -216,11 +216,11 @@ model = ""                    # e.g. "text-embedding-3-small"
 | `endpoint_path` | `""` | Path appended to `base_url`. Empty = `/embeddings` |
 | `model` | `""` | Fallback embedding model |
 
-Fallback is **active** when all three of `api_key`, `base_url`, and `model` are non-empty. No `enabled` flag needed — empty fields mean inactive.
+Fallback is **active** when all three of `api_key`, `base_url`, and `model` are non-empty. No `enabled` flag needed: empty fields mean inactive.
 
 **Environment variables** take precedence: `UTEKE_EMBED_FALLBACK_API_KEY`, `UTEKE_EMBED_FALLBACK_BASE_URL`, `UTEKE_EMBED_FALLBACK_ENDPOINT_PATH`, `UTEKE_EMBED_FALLBACK_MODEL`.
 
-**Dimension validation** — if the fallback produces different dimensions than the primary, uteke rejects it at startup with a clear error. Both backends must produce vectors of the same dimensionality.
+**Dimension validation**: if the fallback produces different dimensions than the primary, uteke rejects it at startup with a clear error. Both backends must produce vectors of the same dimensionality.
 
 ## Fact Extraction
 
@@ -401,8 +401,8 @@ graph_rerank_enabled = true   # master switch; false → graph acts like hybrid
 
 Dual-axis recall ranking boost. Applied **after** the RRF merge and recall cache lookup.
 
-- **Salience** — higher score for high-value memory types (decision > insight > fact > note). Per-type decay rates are hardcoded in `type_half_life_days()`.
-- **Recency** — exponential decay `exp(-age/τ)` where τ is a per-type time constant.
+- **Salience**: higher score for high-value memory types (decision > insight > fact > note). Per-type decay rates are hardcoded in `type_half_life_days()`.
+- **Recency**: exponential decay `exp(-age/τ)` where τ is a per-type time constant.
 
 Both boosts are on by default with weight 0.1. On the CLI, `--salience true` / `--recency true` switch to the configured weights below, and `--salience false` / `--recency false` turn a boost off. The `dream` cycle's `compact` phase can use these for smarter pruning.
 
@@ -487,18 +487,18 @@ namespace = "default"
 level = "info"
 ```
 
-No manual action needed — old config keys are automatically converted to the new sectioned format.
+No manual action needed: old config keys are automatically converted to the new sectioned format.
 
 ## Namespace Resolution
 
 Namespace is resolved in this order (highest priority first):
 
-1. **`--namespace flag`** — CLI flag (highest priority)
-2. **`UTEKE_NAMESPACE`** — Environment variable
-3. **`uteke.toml [store] namespace`** — Config file
-4. **`"default"`** — Built-in default
+1. **`--namespace flag`**: CLI flag (highest priority)
+2. **`UTEKE_NAMESPACE`**: Environment variable
+3. **`uteke.toml [store] namespace`**: Config file
+4. **`"default"`**: Built-in default
 
-Switch default namespace permanently with `uteke namespace switch <name>` — this updates the config file.
+Switch default namespace permanently with `uteke namespace switch <name>`; this updates the config file.
 
 ## Per-Project Config
 
@@ -613,7 +613,7 @@ Logs are written to `~/.codecora/uteke/logs/uteke.log` with daily rotation:
 └── uteke.log.2026-05-28   # Two days ago
 ```
 
-Non-blocking async writer — logging never blocks memory operations. Rotated files are kept until manually deleted.
+Non-blocking async writer: logging never blocks memory operations. Rotated files are kept until manually deleted.
 
 ## Limits
 
@@ -657,12 +657,12 @@ MCP tools (see [MCP: read-only tokens](mcp.md#read-only-tokens)); an MCP write t
 returns a tool error instead of running.
 
 `GET /health` also answers without a token (for load balancers and uptime probes),
-but tokenless — or invalidly-authenticated — requests receive only `{"status":"ok"}`.
+but tokenless, or invalidly-authenticated, requests receive only `{"status":"ok"}`.
 Version, memory counts, and update info require a valid token (or auth disabled).
 
 ## Aging (#247)
 
-Controls automatic memory lifecycle management. Disabled by default — opt-in for long-running stores.
+Controls automatic memory lifecycle management. Disabled by default: opt-in for long-running stores.
 
 ```toml
 [aging]
