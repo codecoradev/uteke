@@ -148,6 +148,32 @@ See [MCP Server](/mcp) for all supported clients and tools.
 >
 > The install script installs all three binaries (`uteke`, `uteke-serve`, `uteke-mcp`) so MCP integration is available immediately.
 
+## Cloud Mode
+
+Everything above runs on your machine. With one environment pair, the same CLI talks to a remote uteke store instead:
+
+```bash
+export UTEKE_BASE_URL=https://uteke.app/api/v2
+export UTEKE_CLOUD_TOKEN=<your key>
+
+uteke remember "deploy checklist lives in the runbook"   # stored remotely
+uteke recall "deploy checklist"
+```
+
+The routed commands (`remember`, `recall`, `search`, `list`, `get`, `stats`, `forget`, `room`, `doc`) talk to the remote store; anything else is refused while cloud mode is active: unset `UTEKE_BASE_URL` (or pass `--store`) to run it locally.
+
+For hook-based agents (Claude Code, Codex, Cursor), wire the installed hooks to the remote store in one command:
+
+```bash
+UTEKE_CLOUD_TOKEN=<key> uteke connect claude --cloud https://uteke.app/api/v2
+```
+
+::: warning What cloud mode sends — and how to delete it
+With `UTEKE_BASE_URL` set, the payload of every routed command goes to that endpoint and is stored there instead of your local store: the text you `remember`, the query text of `recall`/`search`, document content (`doc create`), and skill packages (`skill push`). Unrouted commands (`dream`, `graph`, `doctor`, `import`) are **refused** while cloud mode is active — unset `UTEKE_BASE_URL` (or pass `--store`) to run them locally. Keep the `[privacy]` secret filter on (default `redact` — `mode = "off"` stores secrets verbatim) when you route to a remote store. Cloud-stored content is deleted with the same routed commands: `uteke forget` for memories, `doc delete` for documents. Retention and account-level deletion are governed by the Uteke Cloud privacy notice.
+:::
+
+Details: [Configuration → Cloud Mode](/configuration#cloud-mode-1791). To share agent skills through the cloud registry, see [Skills](/skills).
+
 ## Troubleshooting
 
 If something goes wrong, uteke has built-in self-healing:
@@ -190,5 +216,6 @@ Copy the entire folder to back up or transfer to another machine.
 - [Relationship Graph](/relationship-graph) — link and traverse memories
 - [Benchmarks](/benchmarks) — performance numbers
 - [MCP Server](/mcp) — AI agent integration
+- [Skills](/skills) — store, approve and sync agent skill packages
 - [CLI Reference](/cli-reference) — complete command reference
 - [Configuration](/configuration) — config file and options

@@ -350,7 +350,7 @@ docker run -d -p 127.0.0.1:8767:8767 -v uteke-data:/data codecoradev/uteke:lates
 |---|---|
 | **Getting started** | [Installation](INSTALL.md) · [Getting started](docs/getting-started.md) · [Onboarding](docs/getting-started.md#interactive-onboarding) |
 | **Reference** | [CLI reference](docs/cli-reference.md) · [Configuration](docs/configuration.md) · [Docker](docs/docker.md) · [HTTP API](docs/api-reference.md) |
-| **Concepts** | [Viewer](docs/viewer.md) · [Rooms](docs/rooms.md) · [Organizing memories](docs/organizing-memories.md) · [Architecture](docs/architecture.md) |
+| **Concepts** | [Viewer](docs/viewer.md) · [Rooms](docs/rooms.md) · [Organizing memories](docs/organizing-memories.md) · [Skills](docs/skills.md) · [Architecture](docs/architecture.md) |
 | **Integrations** | [MCP setup](docs/mcp.md) (Claude Code, Claude Desktop, Cursor, Hermes) · [Hermes](docs/integrations/hermes.md) · [Claude Code](docs/integrations/claude-code.md) / [Codex](docs/integrations/codex.md) / [Cursor](docs/integrations/cursor.md) hooks |
 | **Security** | [SECURITY.md](SECURITY.md) (vulnerability reports, release signing) |
 | **Benchmarks** | [docs/benchmarks.md](docs/benchmarks.md) · [RESULTS.md](benchmarks/longmemeval/RESULTS.md) · [Reproduce it yourself](benchmarks/longmemeval/REPRODUCING.md) |
