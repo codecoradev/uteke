@@ -39,6 +39,7 @@ export default createConfig({
         { text: 'Relationship Graph', link: '/relationship-graph' },
         { text: 'Benchmarks', link: '/benchmarks' },
         { text: 'MCP Server', link: '/mcp' },
+        { text: 'Skills', link: '/skills' },
       ],
     },
     {

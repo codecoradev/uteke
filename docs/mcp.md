@@ -130,6 +130,19 @@ uteke init --agent hermes  # Installs pre_llm_call hook
 
 > **Tip:** MCP and Mode C work great together. Use Mode C for automatic recall on every LLM call, and MCP for explicit tool-based operations like `uteke_doc_create`, `uteke_graph`, or `uteke_room_recall`.
 
+## When the Agent Recalls: the Recall Rule (#1837)
+
+The server tells agents when to use memory, not only how: the MCP initialize handshake carries usage instructions, and the `uteke_recall` / `uteke_remember` tool descriptions carry a when-to-call rule. A fresh client gets the guidance without any extra setup, and `uteke init claude` writes the same rule into `CLAUDE.md`. `uteke doctor` points out agents with no hooks installed and suggests `uteke connect`.
+
+### Optional: recall on every prompt
+
+Recall stays agent-controlled by default. To have the last user prompt itself trigger a recall, set `[hooks] prompt_recall = true` in the **global** config (`~/.codecora/uteke/uteke.toml`; per-project configs ignore it). The `UserPromptSubmit` hook of Claude Code and Codex then recalls for the prompt text: strict matches only, at most 5 memories and 1500 characters in total, each memory once per session, and the hook stops after 8 seconds so it never blocks the prompt for long.
+
+```toml
+[hooks]
+prompt_recall = true   # off by default; global config only
+```
+
 ## Stored Text Is Fenced as Data
 
 A memory or document can contain text that reads like an instruction: written by
