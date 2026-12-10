@@ -182,6 +182,19 @@ uteke list --at 2026-06-01T12:00:00Z   # Time-travel: list at point in time
 | `--history` | Deprecated, no effect: `--at` always includes memories deprecated after it. Needs `--at` |
 | `--json` | Output as JSON |
 
+## uteke context
+
+Print a compact project-memory summary for a namespace: total memory count, hot/warm/cold tier breakdown, the 5 most recent memories, memory-type counts and the top tags. Useful as an orientation blurb in an agent's system prompt, or for a quick look before starting work in a project.
+
+```bash
+uteke context
+uteke context --namespace my-agent
+```
+
+| Flag | Description |
+|------|-------------|
+| `--namespace <ns>` | Summarize this namespace instead of the resolved default |
+
 ## uteke forget
 
 Delete memories by ID, tag, tier, or all. Supports bulk operations.
@@ -335,7 +348,7 @@ uteke tombstone list                 # hash prefix, date, reason and the start o
 uteke tombstone remove <hash|id>     # allow the value again (8+ hash characters or the memory id)
 ```
 
-`uteke promote <id>` (restoring the forgotten memory) also removes its tombstone.
+`uteke lifecycle promote <memory-id>` (restoring a deprecated memory) also removes that memory's tombstone.
 
 ## uteke consolidate
 
@@ -1179,6 +1192,14 @@ uteke timeline <memory-id> --json
 |------|-------------|
 | `--limit <n>` | Max events, 0 = all (default: 20) |
 | `--json` | JSON output |
+
+## uteke guide
+
+Print the agent-facing memory-tools guide: the available tools (recall, search, room recall, remember), their contracts, when to recall, and the recommended searches per turn, wrapped in a `<memory-tools-guide>` block. Paste it into a custom agent's instructions file, or run it to see exactly what guidance uteke gives agents. `uteke init` embeds the recall rule from the same guide module into the agent instructions it writes.
+
+```bash
+uteke guide
+```
 
 ## Other Commands
 
