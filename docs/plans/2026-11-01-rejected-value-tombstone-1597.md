@@ -55,7 +55,7 @@ The check runs in `commit_memory`, the single write tail of `remember`, room rem
 
 - `uteke tombstone list` shows hash prefix, reason, preview and date.
 - `uteke tombstone remove <hash-prefix | memory-id>` deletes one.
-- `uteke promote <id>` (restore a deprecated memory) also removes that memory's tombstone: restoring a value is the explicit statement that it is not wrong.
+- `uteke lifecycle promote <memory-id>` (restore a deprecated memory) also removes that memory's tombstone: restoring a value is the explicit statement that it is not wrong.
 
 ### 3.5 Export / import
 
