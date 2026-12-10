@@ -3,6 +3,16 @@
 ## [Unreleased]
 
 ### Added
+- **Embedding identity fingerprint + `uteke repair --reembed --force`** - the store records
+  which embedder produced its vectors (`embedding_meta` table, schema v29) and `uteke doctor`
+  compares it against the current embedder: a mismatch — model swapped, backend changed, or a
+  same-dimension upgrade that the dimension guard cannot catch — is reported as an ERROR with
+  the fix in the message instead of silently degraded recall. `repair --reembed --force`
+  re-embeds ALL live memories and document chunks (not just the missing rows) and stamps the
+  identity when the full pass completes with no failures; partial passes and passes with
+  failures never stamp and warn instead when they mix embedders. Fresh stores are stamped automatically; stores predating the fingerprint show
+  a WARN until the first `--force` run. A heuristic `Long entries (context)` doctor check
+  estimates how many memories exceed the ~2048-token embedding context.
 - **The MCP instructions and tool descriptions say when to call memory** - the MCP `initialize`
   instructions now start with a recall rule (`guide::RECALL_WHEN`, also a bullet of the agent guide):
   recall at the start of a task and whenever the user refers to something earlier, remember a decision,

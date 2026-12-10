@@ -1170,7 +1170,8 @@ impl Uteke {
             }
         });
 
-        Ok(Self::assemble(
+        let embedder_identity = embedder.as_ref().map(|b| b.identity().to_string());
+        let this = Self::assemble(
             store,
             index,
             embedder,
@@ -1180,7 +1181,11 @@ impl Uteke {
             recall_config,
             graph_rerank_config,
             embed_cache_path,
-        ))
+        );
+        if let Some(identity) = embedder_identity {
+            this.reconcile_embedding_identity(&identity);
+        }
+        Ok(this)
     }
 
     /// The one place the struct is built, so the read-write and read-only
@@ -1407,11 +1412,13 @@ impl Uteke {
         };
         match embed::factory::build(&plan) {
             Ok(embedder) => {
+                let identity = embedder.identity().to_string();
                 *self
                     .embedder
                     .lock()
                     .map_err(|_| Error::lock("embedder lock during lazy init"))? =
                     Some(std::sync::Arc::from(embedder));
+                self.reconcile_embedding_identity(&identity);
                 Ok(())
             }
             Err(failure) => {
@@ -1436,6 +1443,53 @@ impl Uteke {
             .lock()
             .map_err(|_| Error::lock("embedder lock"))?
             .is_some())
+    }
+
+    /// Compare the store's recorded embedding identity with the embedder that
+    /// was just built (#1842). Fresh stores (no persisted vectors) are stamped
+    /// automatically; stores predating the fingerprint stay unstamped until
+    /// the first full `repair --reembed --force` pass; a mismatch is a loud
+    /// warning because the persisted vectors were produced by a different
+    /// embedder and recall degrades until they are rewritten.
+    fn reconcile_embedding_identity(&self, identity: &str) {
+        let has_vectors = match self.store.has_persisted_vectors() {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    "Cannot count persisted vectors for the embedding identity check"
+                );
+                return;
+            }
+        };
+        match self.store.embedding_identity() {
+            Ok(None) => {
+                if has_vectors {
+                    tracing::warn!(
+                        current = %identity,
+                        "This store has vectors but no recorded embedding identity (it predates \
+                         fingerprinting); recall may mix embedders. Run `uteke repair --reembed \
+                         --force` once to stamp the identity and make every vector consistent."
+                    );
+                } else if let Err(e) = self.store.set_embedding_identity(identity) {
+                    tracing::warn!(error = %e, "Failed to record embedding identity");
+                } else {
+                    tracing::info!(
+                        identity = %identity,
+                        "Recorded embedding identity (fresh store)"
+                    );
+                }
+            }
+            Ok(Some(stored)) if stored != identity => {
+                tracing::warn!(
+                    stored = %stored,
+                    current = %identity,
+                    "Embedding identity changed since these vectors were written; recall quality \
+                     degrades until `uteke repair --reembed --force` re-embeds the store"
+                );
+            }
+            _ => {}
+        }
     }
 
     /// Pin a memory so it never decays.

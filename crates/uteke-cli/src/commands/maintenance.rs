@@ -87,7 +87,13 @@ pub(crate) fn run_repair(
     // "still differs" warning reflect the final state, not the intermediate
     // rebuild that legitimately excludes NULL/empty-embedding rows (#1149).
     let reembed_report = if let Some(options) = reembed {
-        tracing::info!("Running repair --reembed (regenerating missing embeddings)");
+        if options.force {
+            tracing::info!(
+                "Running repair --reembed --force (re-embedding ALL memories and chunks)"
+            );
+        } else {
+            tracing::info!("Running repair --reembed (regenerating missing embeddings)");
+        }
         match uteke.reembed_missing_with(options) {
             Ok(r) => {
                 // Refresh the vector count to include newly appended vectors.

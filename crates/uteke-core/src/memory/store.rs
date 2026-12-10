@@ -209,6 +209,15 @@ CREATE TABLE IF NOT EXISTS observations (
     namespace    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_observations_status ON observations(status, session_id);
+
+-- v29: which embedder produced the persisted vectors (#1842). Fresh DBs are
+-- stamped at the current version without running migrations, so the table
+-- lives here AND in migration v28_to_v29 for existing databases.
+CREATE TABLE IF NOT EXISTS embedding_meta (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 "#;
 
 /// Indexes that depend on migration-added columns.
@@ -227,7 +236,7 @@ pub(super) const SCHEMA_INDEXES: &[&str] = &[
 ];
 
 /// Current schema version. Increment when adding migrations.
-pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 28;
+pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 29;
 
 /// Persistent SQLite store for memories.
 pub struct Store {

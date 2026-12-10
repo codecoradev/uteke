@@ -505,6 +505,9 @@ impl super::Store {
                 27 => self.migrate_v26_to_v27()?,
                 // v28: partial index for `list_pinned` (#1804)
                 28 => self.migrate_v27_to_v28()?,
+                // v29: embedding_meta — records which embedder produced the
+                // persisted vectors (#1842)
+                29 => self.migrate_v28_to_v29()?,
                 _ => {
                     // No-op for future versions.
                 }
@@ -1294,6 +1297,27 @@ CREATE INDEX IF NOT EXISTS idx_room_aliases_room ON room_aliases(room_id);",
                 "CREATE INDEX IF NOT EXISTS idx_memories_pinned ON memories(namespace, created_at) WHERE pinned = 1 AND deprecated = 0;",
             )
             .map_err(|e| Error::db("schema migration v27 to v28", e))?;
+        Ok(())
+    }
+
+    /// v29: `embedding_meta` key/value table (#1842).
+    ///
+    /// Records which embedder produced the persisted vectors (identity
+    /// `<name>:<dims>`, the same string the embedding cache keys on). A model
+    /// swap that keeps the same dimensions cannot be caught by the dimension
+    /// guard, so doctor compares this identity against the current embedder
+    /// and points at `uteke repair --reembed --force` on a mismatch.
+    fn migrate_v28_to_v29(&self) -> Result<(), Error> {
+        tracing::info!("Applying schema migration v28 to v29: embedding_meta table");
+        self.conn
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS embedding_meta (\
+                    key TEXT PRIMARY KEY, \
+                    value TEXT NOT NULL, \
+                    updated_at TEXT NOT NULL\
+                );",
+            )
+            .map_err(|e| Error::db("schema migration v28 to v29", e))?;
         Ok(())
     }
 

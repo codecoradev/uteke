@@ -389,6 +389,14 @@ pub enum Commands {
         /// the CPU to other work (#1608).
         #[arg(long, requires = "reembed", default_value_t = 0)]
         pause_ms: u64,
+
+        /// With --reembed: re-embed ALL live memories and document chunks,
+        /// not just the rows missing a vector (#1842). Use after switching to
+        /// a different embedding model so every vector comes from one
+        /// embedder; a full pass also stamps the store's embedding identity
+        /// (see `uteke doctor`).
+        #[arg(long, requires = "reembed")]
+        force: bool,
     },
     /// Export all memories to JSONL file (no embeddings — portable)
     Export {

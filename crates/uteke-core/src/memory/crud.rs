@@ -770,6 +770,130 @@ impl super::Store {
         Ok(memories)
     }
 
+    /// Load ALL live memories regardless of whether they have a vector
+    /// (#1842). The `--force` re-embed walks these to rewrite every vector
+    /// with the current embedder, not just the missing ones. Same row
+    /// selection as [`Store::load_missing_embeddings`] minus the
+    /// missing-vector filter.
+    pub fn load_all_for_reembed(&self, namespace: Option<&str>) -> Result<Vec<Memory>, Error> {
+        let sql = match namespace {
+            Some(_) => {
+                concat!(
+                    "SELECT ",
+                    memory_columns!(),
+                    " FROM memories WHERE namespace = ?1 AND deprecated = 0 ORDER BY created_at"
+                )
+            }
+            None => {
+                concat!(
+                    "SELECT ",
+                    memory_columns!(),
+                    " FROM memories WHERE deprecated = 0 ORDER BY created_at"
+                )
+            }
+        };
+
+        let mut memories = Vec::new();
+        match namespace {
+            Some(ns) => {
+                let mut stmt = self
+                    .conn
+                    .prepare(sql)
+                    .map_err(|e| Error::db("database operation", e))?;
+                let rows = stmt
+                    .query_map(params![ns], row_to_memory)
+                    .map_err(|e| Error::db("database store operation", e))?;
+                for row in rows {
+                    let m = row.map_err(|e| Error::db("database operation", e))?;
+                    memories.push(m);
+                }
+            }
+            None => {
+                let mut stmt = self
+                    .conn
+                    .prepare(sql)
+                    .map_err(|e| Error::db("database operation", e))?;
+                let rows = stmt
+                    .query_map([], row_to_memory)
+                    .map_err(|e| Error::db("database store operation", e))?;
+                for row in rows {
+                    let m = row.map_err(|e| Error::db("database operation", e))?;
+                    memories.push(m);
+                }
+            }
+        }
+        Ok(memories)
+    }
+
+    /// The recorded embedding identity — what produced the persisted vectors
+    /// (#1842). `None` for stores predating the fingerprint (identity
+    /// unknown; doctor reports it as such until the first
+    /// `repair --reembed --force` stamps it).
+    pub fn embedding_identity(&self) -> Result<Option<String>, Error> {
+        self.conn
+            .query_row(
+                "SELECT value FROM embedding_meta WHERE key = 'identity'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .map(Some)
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                e => Err(Error::db("read embedding identity", e)),
+            })
+    }
+
+    /// Record the embedding identity of the vectors in this store (#1842).
+    pub fn set_embedding_identity(&self, identity: &str) -> Result<(), Error> {
+        self.conn
+            .execute(
+                "INSERT INTO embedding_meta (key, value, updated_at) \
+                 VALUES ('identity', ?1, strftime('%Y-%m-%dT%H:%M:%fZ','now')) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![identity],
+            )
+            .map(|_| ())
+            .map_err(|e| Error::db("write embedding identity", e))
+    }
+
+    /// Whether ANY persisted vector exists (memories or document chunks).
+    /// A store without vectors is fresh: the first embedder that builds
+    /// stamps its identity (#1842). EXISTS probes, not COUNTs — this runs
+    /// on every open and must not scan every embedding BLOB on populated
+    /// stores.
+    pub fn has_persisted_vectors(&self) -> Result<bool, Error> {
+        let has_memory_vector: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM memories WHERE embedding IS NOT NULL AND length(embedding) > 0)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| Error::db("probe persisted memory vectors", e))?;
+        let has_chunk_vector: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM document_chunks WHERE embedding IS NOT NULL AND length(embedding) > 0)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| Error::db("probe persisted chunk vectors", e))?;
+        Ok(has_memory_vector || has_chunk_vector)
+    }
+
+    /// Count live memories whose content exceeds `min_chars` characters —
+    /// a heuristic for entries that exceed the embedder's token context
+    /// and were truncated at embed time (#1842).
+    pub fn count_contents_over(&self, min_chars: i64) -> Result<i64, Error> {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM memories WHERE deprecated = 0 AND length(content) > ?1",
+                params![min_chars],
+                |row| row.get::<_, i64>(0),
+            )
+            .map_err(|e| Error::db("count long contents", e))
+    }
+
     /// Count total memories, optionally filtered by namespace.
     /// Count ACTIVE (non-deprecated) memories, optionally filtered by namespace.
     ///
