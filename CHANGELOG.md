@@ -17,7 +17,6 @@ advisories, and a Smithery registry manifest.
   Cloud is `https://uteke.app/api/v2` (the site root 404s).
 - `uteke skill push` / `skill pull` are cloud-only: they use `UTEKE_BASE_URL` and `UTEKE_CLOUD_TOKEN` and
   never open the local store.
-- Dependency updates: serde_json bumped past RUSTSEC-2026-0649 and -0659, Cargo.lock only (#1828).
 
 ### Added
 - **The MCP instructions and tool descriptions say when to call memory** - the MCP `initialize`
@@ -59,7 +58,7 @@ advisories, and a Smithery registry manifest.
 - **The skill read routes are CORE (contract Amendment 5)**: `POST /skill/search`, `/skill/list`,
   `/skill/show` and `/skill/similar` and the MCP tools `uteke_skill_search`, `uteke_skill_list`,
   `uteke_skill_show` and `uteke_skill_similar` moved from LAB to CORE on the owner's order of
-  2026-12-08 (contract change history, `kontrak-core-cloud`; Uteke Cloud issue #837), so their answer
+  2026-12-08 (uteke#1827; contract change history, `kontrak-core-cloud`; Uteke Cloud issue #837), so their answer
   shape stays compatible with Uteke Cloud. Nothing changes in what they return; `docs/core-contract.json`
   is regenerated. Writing stays out of the contract: `skill index`, `approve` and `record` are not routes.
 
@@ -69,6 +68,12 @@ advisories, and a Smithery registry manifest.
   makes every hooked command call `https://uteke.app/<route>` and get a 404. The value is the API
   base, `https://uteke.app/api/v2` for Uteke Cloud; the help text, the error message and the cloud
   mode entry above now say so.
+
+### Security
+
+- **serde_json bumped past two RUSTSEC advisories (#1828)** - 1.0.154 -> 1.0.157, Cargo.lock only,
+  clearing RUSTSEC-2026-0649 and RUSTSEC-2026-0659. Surfaced by the required Cargo Audit check on
+  develop (2026-12-07); the fix landed the same day.
 
 ### Docs
 
