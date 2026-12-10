@@ -57,11 +57,11 @@ title: Architecture
 
 ## How It Works
 
-1. **`remember`** — Text is embedded into a 768d vector via ONNX → stored in SQLite + indexed in usearch
-2. **`recall`** — Query is embedded → usearch finds nearest neighbors + FTS5 finds keyword matches → RRF merges both result sets → hot memories get +0.1 score boost → returns ranked results
-3. **`search`** — SQLite FTS5 keyword search (phrase match + token-OR fallback, scoped to namespace)
-4. **`forget`** — Incremental delete from usearch + SQLite (no rebuild)
-5. Everything lives in `~/.codecora/uteke/` — fully local, fully yours
+1. **`remember`**: Text is embedded into a 768d vector via ONNX → stored in SQLite + indexed in usearch
+2. **`recall`**: Query is embedded → usearch finds nearest neighbors + FTS5 finds keyword matches → RRF merges both result sets → hot memories get +0.1 score boost → returns ranked results
+3. **`search`**: SQLite FTS5 keyword search (phrase match + token-OR fallback, scoped to namespace)
+4. **`forget`**: Incremental delete from usearch + SQLite (no rebuild)
+5. Everything lives in `~/.codecora/uteke/`: fully local, fully yours
 
 ## Data Flow
 
@@ -111,7 +111,7 @@ ID → usearch REMOVE (RwLock write, acquired first)
               usearch SAVE (atomic)
 ```
 
-Index lock acquired **before** SQLite delete — narrows the inconsistency window.
+Index lock acquired **before** SQLite delete: narrows the inconsistency window.
 
 
 ### Extract / Import / Export (v0.7.0)
@@ -191,7 +191,7 @@ cache is strategy-keyed, so `graph` entries never collide with `hybrid`/
 
 ### Atomic File Writes
 
-All critical file I/O uses the `.tmp` + `rename` pattern. On POSIX filesystems, `rename` is atomic — a crash mid-write never leaves a corrupt file, only the old version.
+All critical file I/O uses the `.tmp` + `rename` pattern. On POSIX filesystems, `rename` is atomic; a crash mid-write never leaves a corrupt file, only the old version.
 
 ### Schema Versioning
 
@@ -230,8 +230,8 @@ The `source` and `source_type` columns (schema v10) track where a memory came fr
 ### MCP Transport (#381)
 
 The `uteke-mcp` crate provides a shared JSON-RPC handler used by both:
-- **stdio binary** (`uteke-mcp`) — for local agents (Claude Desktop, Cursor)
-- **HTTP endpoint** (`POST /mcp` on `uteke-serve`) — for remote MCP clients
+- **stdio binary** (`uteke-mcp`): for local agents (Claude Desktop, Cursor)
+- **HTTP endpoint** (`POST /mcp` on `uteke-serve`): for remote MCP clients
 
 Protocol version: `2025-06-18` (Streamable HTTP spec). 1 MiB body limit enforced on HTTP endpoint. JSON-RPC 2.0 strict compliance (v0.6.7, #573/#576): tagged union responses, no notification response, Claude Code compatible.
 
@@ -285,7 +285,7 @@ Notes:
 | 1,000 memories | 49ms | 13ms |
 | 10,000 memories* | ~55ms (est.) | ~20ms (est.) |
 
-*\*10K estimated — HNSW vector search is O(log n)*
+*\*10K estimated: HNSW vector search is O(log n)*
 
 Benchmarked on Oracle Cloud ARM (Ampere Altra), CPU-only, no GPU.
 

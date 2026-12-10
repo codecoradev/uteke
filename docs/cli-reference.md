@@ -19,7 +19,7 @@ Config file path is auto-resolved (`~/.codecora/uteke/uteke.toml` + `.uteke/utek
 
 ## uteke onboard
 
-Interactive onboarding wizard — guides new users from zero to productive. Detects install, picks agent, configures extraction mode, toggles features, writes config, installs agent integration, runs a memory test, and introduces Rooms.
+Interactive onboarding wizard: guides new users from zero to productive. Detects install, picks agent, configures extraction mode, toggles features, writes config, installs agent integration, runs a memory test, and introduces Rooms.
 
 ```bash
 # Interactive (recommended for first-time users)
@@ -40,14 +40,14 @@ uteke onboard --yes --agent claude --namespace work
 
 The wizard steps:
 
-1. **Install detection** — checks if `uteke` is on PATH and if a store exists
-2. **Agent selection** — Hermes, Claude, Cursor, Pi, or OpenCode
-3. **Integration mode** — manual tool vs memory-provider (auto recall + extraction)
-4. **Namespace** — for multi-agent isolation
-5. **Feature toggles** — toggle ON/OFF for: Aging, Auto-maintenance, Graph rerank, Salience boost, Recency boost, Server mode
-6. **Config write** — generates `~/.codecora/uteke/uteke.toml`
-7. **Agent init** — runs `uteke init` with your selections
-8. **Feature showcase** — prints all commands grouped by category
+1. **Install detection**: checks if `uteke` is on PATH and if a store exists
+2. **Agent selection**: Hermes, Claude, Cursor, Pi, or OpenCode
+3. **Integration mode**: manual tool vs memory-provider (auto recall + extraction)
+4. **Namespace**: for multi-agent isolation
+5. **Feature toggles**: toggle ON/OFF for: Aging, Auto-maintenance, Graph rerank, Salience boost, Recency boost, Server mode
+6. **Config write**: generates `~/.codecora/uteke/uteke.toml`
+7. **Agent init**: runs `uteke init` with your selections
+8. **Feature showcase**: prints all commands grouped by category
 
 ## uteke upgrade
 
@@ -108,7 +108,7 @@ uteke remember "User prefers dark mode" --tags pref --namespace my-agent
 
 ## uteke recall
 
-Unified search combining vector similarity with FTS5 full-text search, ranked by Reciprocal Rank Fusion (RRF). Default strategy since v0.16.0: **fusion** — a weighted RRF of the vector and hybrid rankings. Searches **both memories and documents** by default (unified mode). Hot memories (accessed within 7 days) get a score boost.
+Unified search combining vector similarity with FTS5 full-text search, ranked by Reciprocal Rank Fusion (RRF). Default strategy since v0.16.0: **fusion**: a weighted RRF of the vector and hybrid rankings. Searches **both memories and documents** by default (unified mode). Hot memories (accessed within 7 days) get a score boost.
 
 ```bash
 uteke recall "What framework does the API use?"
@@ -414,7 +414,7 @@ See [Configuration → Memory Lifecycle](/configuration#memory-lifecycle) for li
 
 ## uteke provenance
 
-Show the full provenance report for a memory (#1172) — who wrote it, from
+Show the full provenance report for a memory (#1172): who wrote it, from
 what source, its trust tier, whether the content still matches the hash
 recorded at write time, and the complete event chain with actor +
 evidence.
@@ -428,7 +428,7 @@ uteke provenance <memory-id> --json
 ```
 
 Hash verdicts: `✓ matches` (content unchanged since write), `✗ MISMATCH`
-(content modified after write — investigate), `—` (memory predates
+(content modified after write; investigate), `—` (memory predates
 schema v18; hash will be recorded on next content update).
 
 ## uteke supersede
@@ -443,7 +443,7 @@ uteke supersede <old-memory-id> <new-memory-id> --reason "decision pivot"
 
 ## uteke contradictions
 
-Inspect the contradiction resolution ledger (#1172) — memories that were
+Inspect the contradiction resolution ledger (#1172): memories that were
 superseded by conflict resolution and are not restored.
 
 ```bash
@@ -462,7 +462,7 @@ uteke contradictions undo <memory-id>
 
 ## uteke namespace
 
-Manage namespaces — list, inspect, switch defaults, and manage members (#1181).
+Manage namespaces: list, inspect, switch defaults, and manage members (#1181).
 
 ```bash
 # List all namespaces with counts
@@ -485,7 +485,7 @@ uteke namespace delete temp-ns --strategy merge --target archive --confirm
 uteke namespace delete ghost-ns --strategy deprecate --confirm
 ```
 
-Delete strategies: `refuse` (default — refuses while any memory references the
+Delete strategies: `refuse` (default: refuses while any memory references the
 name), `merge` (move all memories to `--target`, the name vanishes), or
 `deprecate` (soft-delete — restorable via `uteke lifecycle`/promote, never
 hard-deleted). `--confirm` is required for `delete`.
@@ -545,7 +545,7 @@ uteke tags rename old-tag new-tag
 uteke tags delete unused-tag
 ```
 
-## uteke recall — Advanced Flags
+## uteke recall: Advanced Flags
 
 Additional flags not shown in the basic example above:
 
@@ -588,7 +588,7 @@ uteke recall "architecture" --strategy graph
 UTEKE_GRAPH_AUTHORITY_WEIGHT=0.3 uteke recall "architecture" --strategy graph
 ```
 
-Cold start (no edges yet): `graph` behaves identically to `hybrid` — the
+Cold start (no edges yet): `graph` behaves identically to `hybrid`: the
 boost is zero when there are no signals.
 
 ### AI-context output
@@ -736,7 +736,7 @@ uteke room consolidate "project-kickoff" --apply --max-calls 20
 
 ### Room consolidation notes (#1088)
 
-- **Dry-run default**: shows memory count, batches, and estimated LLM calls — zero API calls.
+- **Dry-run default**: shows memory count, batches, and estimated LLM calls; zero API calls.
 - **`--apply`** requires LLM config (same `[extraction]` setup as `import --extract`).
 - **`--max-calls`** (default 10) is a hard budget: failed LLM calls count too, batches beyond the cap are skipped.
 - Source memories are **soft-deprecated** (never deleted), each carrying a `consolidated into <id>` reason.
@@ -958,11 +958,11 @@ See [configuration](#extraction) for the `[extraction]` config block and
 When the LLM extracts facts, it groups them by topic (scene) and assigns
 a priority score (0.0–1.0) to each. This means:
 
-- **Scene tags** — each fact gets a `scene:<topic>` tag automatically, so you can filter by topic during recall.
-- **Priority** — important decisions get higher `importance` (0.7–0.9), routine facts get lower (0.3–0.5).
-- **Type** — facts are tagged with a semantic type (`decision`, `fact`, `preference`, etc.) when the model provides one.
+- **Scene tags**: each fact gets a `scene:<topic>` tag automatically, so you can filter by topic during recall.
+- **Priority**: important decisions get higher `importance` (0.7–0.9), routine facts get lower (0.3–0.5).
+- **Type**: facts are tagged with a semantic type (`decision`, `fact`, `preference`, etc.) when the model provides one.
 
-Offline extraction (no LLM) is unaffected — it continues to produce flat
+Offline extraction (no LLM) is unaffected: it continues to produce flat
 strings with default importance.
 
 ### Batch import (`--batch-dir`)
@@ -1042,7 +1042,7 @@ uteke graph stats
 
 ## uteke edges
 
-List auto-wired edges for a memory (v0.2.1, #346). Edges are auto-extracted from content on every `remember()` call using pure pattern matching — no LLM.
+List auto-wired edges for a memory (v0.2.1, #346). Edges are auto-extracted from content on every `remember()` call using pure pattern matching; no LLM.
 
 ### Supported patterns
 
@@ -1150,7 +1150,7 @@ With `--json` flag, outputs structured JSON with id, feedback type, delta, and n
 
 ## uteke orphans
 
-Find orphan memories — disconnected nodes with low importance and few accesses (v0.2.1, #351).
+Find orphan memories: disconnected nodes with low importance and few accesses (v0.2.1, #351).
 
 ```bash
 # Find orphans with default thresholds
@@ -1277,7 +1277,7 @@ Protocol version: `2025-06-18` (Streamable HTTP spec).
 
 ## Document Commands (#406, #411, #438, #440)
 
-Wiki/knowledge base engine — hierarchical documents with auto-chunking, tree operations, and hybrid search.
+Wiki/knowledge base engine: hierarchical documents with auto-chunking, tree operations, and hybrid search.
 
 ### `uteke doc create`
 
@@ -1316,7 +1316,7 @@ uteke doc get architecture --json
 
 ### `uteke doc list`
 
-List all documents (global — not namespace-scoped, v0.7.0).
+List all documents (global; not namespace-scoped, v0.7.0).
 
 ```bash
 uteke doc list --limit 20
@@ -1393,7 +1393,7 @@ Every pair of documents at or above the duplicate threshold (default 0.92) is li
 
 ### `uteke doc update`
 
-Partially update a document — only provided fields are changed (#589). Content changes trigger chunk rebuild; metadata-only or title-only updates skip it.
+Partially update a document: only provided fields are changed (#589). Content changes trigger chunk rebuild; metadata-only or title-only updates skip it.
 
 ```bash
 # Update title only (no chunk rebuild)

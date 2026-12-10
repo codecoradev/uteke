@@ -380,6 +380,6 @@ No API keys. No Docker. No Python. Just a memory that works.
 
 ## Read More
 
-- 🏠 [Rooms](/rooms) — Multi-agent shared memory
-- 🚀 [Quick Start](/getting-started) — Try Uteke in 30 seconds
-- 📊 [Benchmarks](/benchmarks) — Detailed performance numbers
+- 🏠 [Rooms](/rooms): Multi-agent shared memory
+- 🚀 [Quick Start](/getting-started): Try Uteke in 30 seconds
+- 📊 [Benchmarks](/benchmarks): Detailed performance numbers
