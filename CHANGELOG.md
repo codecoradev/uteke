@@ -1,6 +1,23 @@
 # Changelog
 
-## [Unreleased]
+## [0.24.3] - 2026-12-12
+
+Feature release. Theme: **the CLI reaches past the local machine — cloud mode routes memory, room and
+document commands to a remote endpoint, and the team skill library gains push/pull against Uteke Cloud.**
+Plus explicit recall guidance for MCP agents (an onboarding recall rule and an opt-in per-prompt recall),
+the skill read routes promoted from LAB to CORE (contract Amendment 5), a serde_json bump past two RUSTSEC
+advisories, and a Smithery registry manifest.
+
+**Upgrade notes**
+
+- No schema change: the store stays at schema v28, so a v0.24.2 data directory opens as is and rolling
+  back to 0.24.2 stays possible.
+- Cloud mode is opt-in: without `UTEKE_BASE_URL` and `UTEKE_CLOUD_TOKEN` every command behaves exactly as
+  before, on the local store. `uteke connect <agent> --cloud` writes the pair; the API base for Uteke
+  Cloud is `https://uteke.app/api/v2` (the site root 404s).
+- `uteke skill push` / `skill pull` are cloud-only: they use `UTEKE_BASE_URL` and `UTEKE_CLOUD_TOKEN` and
+  never open the local store.
+- Dependency updates: serde_json bumped past RUSTSEC-2026-0649 and -0659, Cargo.lock only (#1828).
 
 ### Added
 - **The MCP instructions and tool descriptions say when to call memory** - the MCP `initialize`
@@ -35,6 +52,7 @@
   hash differs from the local one and skipping a package Cloud already holds; `pull <slug>` downloads
   the approved version, checks its package hash against `approved_hash` and writes `<dir>/<slug>` only
   when they match. Both use `UTEKE_BASE_URL` and `UTEKE_CLOUD_TOKEN` and never open the local store.
+- `smithery.yaml` is the Smithery registry manifest for the MCP server (#1826).
 
 ### Changed
 
@@ -65,6 +83,7 @@
   `benchmarks/longmemeval/COMPARISON.md` has every count with its source, the caveats (no row is held out,
   gbrain returns chunks, all rows are self-reported) and the systems left out. The previous chart compared
   recall_any@5 on 500 questions only.
+- The README gains an Ecosystem section — the first external adopter, Otake, is listed (#1835).
 
 ## [0.24.2] - 2026-11-26
 
