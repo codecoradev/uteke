@@ -122,7 +122,7 @@ For zero-config TLS without a reverse proxy:
 cloudflared tunnel --url http://localhost:8767
 ```
 
-Cloudflare Tunnel provides TLS termination, DDoS protection, and access logging — no certificate management needed.
+Cloudflare Tunnel provides TLS termination, DDoS protection, and access logging; no certificate management needed.
 
 ---
 

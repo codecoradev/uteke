@@ -58,11 +58,11 @@ columns with `uteke update --valid-from/--valid-until`.
 
 ## Use Cases
 
-- **Post-mortem analysis** — see what the system knew before an incident
-- **Audit trail** — trace how knowledge evolved over time
-- **Change tracking** — compare memory state between two points in time
+- **Post-mortem analysis**: see what the system knew before an incident
+- **Audit trail**: trace how knowledge evolved over time
+- **Change tracking**: compare memory state between two points in time
 
 ## See Also
 
-- [Relationship Graph](/relationship-graph) — link memories with temporal edges
-- [CLI Reference](/cli-reference) — full command options
+- [Relationship Graph](/relationship-graph): link memories with temporal edges
+- [CLI Reference](/cli-reference): full command options

@@ -3,13 +3,13 @@ title: MCP Server
 ---
 # MCP Server (Model Context Protocol)
 
-Expose uteke memories as tools to AI coding agents — Claude Code, Claude Desktop, Cursor, Copilot, and any MCP-compatible client.
+Expose uteke memories as tools to AI coding agents: Claude Code, Claude Desktop, Cursor, Copilot, and any MCP-compatible client.
 
 ## Quick Start
 
 ### Option A: Stdio Transport (recommended for local agents)
 
-No daemon needed — uteke-mcp communicates over stdin/stdout:
+No daemon needed; uteke-mcp communicates over stdin/stdout:
 
 ```jsonc
 // Claude Code — .mcp.json or ~/.claude/settings.json
@@ -106,7 +106,7 @@ hermes mcp add uteke --url http://127.0.0.1:8767/mcp
 
 ## MCP is Tool-Based (Not Automatic)
 
-The MCP server exposes uteke as **tools** — the agent decides when to call `uteke_recall`, `uteke_remember`, etc. This means:
+The MCP server exposes uteke as **tools**: the agent decides when to call `uteke_recall`, `uteke_remember`, etc. This means:
 
 - ✅ **On-demand:** The agent calls memory tools only when needed (e.g., "recall project context before coding")
 - ✅ **Agent-controlled:** The agent decides what to store and when to query
@@ -246,7 +246,7 @@ Both transports expose the same 57 tools (MCP protocol version `2025-06-18`):
 | Protocol | JSON-RPC over stdin/stdout | Streamable HTTP (POST `/mcp`) |
 | Best for | Local agents, single machine | Shared/team, remote access |
 
-> **Tip:** HTTP transport is recommended when `uteke-serve` is already running — it avoids subprocess overhead and works across machines. Stdio transport is simpler for local, single-agent setups where no daemon is desired.
+> **Tip:** HTTP transport is recommended when `uteke-serve` is already running: it avoids subprocess overhead and works across machines. Stdio transport is simpler for local, single-agent setups where no daemon is desired.
 
 ## Remote Access (VPS / Server / Domain)
 
@@ -259,7 +259,7 @@ When `uteke-serve` runs on a VPS or remote server, your local MCP client connect
 UTEKE_AUTH_TOKEN=your-secret uteke-serve --host 0.0.0.0 --port 8767
 ```
 
-> **Note:** In production, use environment variables for tokens — never commit secrets to config files. Some clients support env var substitution (e.g., `$UTEKE_AUTH_TOKEN`).
+> **Note:** In production, use environment variables for tokens; never commit secrets to config files. Some clients support env var substitution (e.g., `$UTEKE_AUTH_TOKEN`).
 
 ```jsonc
 // Claude Code — .mcp.json
@@ -347,7 +347,7 @@ docker run -d --name uteke \
   codecoradev/uteke:latest --host 0.0.0.0
 ```
 
-Point your MCP client at `http://YOUR_VPS_IP:8767/mcp` (or use a domain with TLS — see below).
+Point your MCP client at `http://YOUR_VPS_IP:8767/mcp` (or use a domain with TLS; see below).
 
 ### Domain + TLS (Recommended for Production)
 
@@ -375,7 +375,7 @@ See [TLS & Reverse Proxy](/tls) for full setup guides (Caddy, Nginx, Cloudflare 
 
 The MCP server uses the `default` namespace by default. Each agent can use its own isolated namespace by passing a `namespace` argument to any tool call. Memories in one namespace are never visible to another.
 
-This is the MCP equivalent of the CLI's `--namespace` flag — see [Multi-Agent Isolation](/getting-started#multi-agent-isolation) for details.
+This is the MCP equivalent of the CLI's `--namespace` flag; see [Multi-Agent Isolation](/getting-started#multi-agent-isolation) for details.
 
 ## JSON-RPC 2.0 Compliance (#573/#576)
 
@@ -400,7 +400,7 @@ uteke init --agent claude --memory-provider
 uteke init --agent cursor --memory-provider
 ```
 
-This installs uteke as the agent's default memory provider — relevant memories are recalled and injected automatically every turn. No MCP server needed; talks to the `uteke` binary directly.
+This installs uteke as the agent's default memory provider: relevant memories are recalled and injected automatically every turn. No MCP server needed; talks to the `uteke` binary directly.
 
 > **Note:** The `--memory-provider` flag is only deprecated for Hermes (removed 2026-06-29). For pi, Claude Code, and Cursor, it is the recommended integration mode.
 
@@ -408,10 +408,10 @@ This installs uteke as the agent's default memory provider — relevant memories
 
 When running uteke in Docker, both transports are available:
 
-- **HTTP:** Start the container normally — the MCP endpoint is at `http://localhost:8767/mcp` via port mapping.
+- **HTTP:** Start the container normally: the MCP endpoint is at `http://localhost:8767/mcp` via port mapping.
 - **Stdio:** Use `--entrypoint uteke-mcp` to run the MCP binary directly inside the container.
 
-See [Docker guide — MCP](/docker#mcp-model-context-protocol) for full Docker-specific configuration and examples.
+See [Docker guide: MCP](/docker#mcp-model-context-protocol) for full Docker-specific configuration and examples.
 
 ## Troubleshooting
 
@@ -423,4 +423,4 @@ See [Docker guide — MCP](/docker#mcp-model-context-protocol) for full Docker-s
 | Client can't see tools | Verify the MCP config JSON is valid and the client has been restarted |
 | Slow first query | The embedding model (~200MB) downloads on first use — subsequent calls are ~45ms |
 
-See also: [Architecture — MCP Transport](/architecture#mcp-transport-381)
+See also: [Architecture: MCP Transport](/architecture#mcp-transport-381)
