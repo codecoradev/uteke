@@ -7,7 +7,8 @@
     "dev": "vitepress dev",
     "build": "node .vitepress/lint-badges.mjs && vitepress build",
     "preview": "vitepress preview",
-    "lint:badges": "node .vitepress/lint-badges.mjs"
+    "lint:badges": "node .vitepress/lint-badges.mjs",
+    "postbuild": "node .vitepress/gen-sitemap.mjs"
   },
   "keywords": [],
   "author": "",
