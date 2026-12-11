@@ -61,7 +61,7 @@ Give your agent (Claude Code, Cursor, Hermes) the same memory with one line:
 
 New to Uteke, or you *are* an AI agent? Run `uteke onboard`. It detects your setup, asks which agent you use, and wires it up. 📖 [Onboarding](docs/getting-started.md#interactive-onboarding)
 
-Rather not run anything locally? **[Uteke Cloud](https://uteke.app/?utm_source=github&utm_medium=readme&utm_campaign=prove-the-recall)** runs the same engine for you: add one URL to Claude, sign in, done. Free during the open beta.
+Rather not run anything locally? **[Uteke Cloud](https://uteke.app/?utm_source=github&utm_medium=readme&utm_campaign=prove-the-recall)** runs the same engine for you: add one URL to Claude, sign in, done. Free to start, with daily limits.
 
 <details>
 <summary>📦 More install options & Docker</summary>
@@ -185,7 +185,7 @@ Same engine, two ways to run it.
 | Runs on | Your laptop or your server | Hosted for you |
 | Connect an agent | `uteke-mcp` in `.mcp.json` | Add `https://uteke.app/mcp` to Claude, sign in |
 | Your data | Never leaves your machine | Stored by us; export any time |
-| Price | Free, Apache-2.0 | Free during the open beta ([limits](https://uteke.app/pricing?utm_source=github&utm_medium=readme&utm_campaign=prove-the-recall)) |
+| Price | Free, Apache-2.0 | Free to start, with daily limits ([limits](https://uteke.app/pricing?utm_source=github&utm_medium=readme&utm_campaign=prove-the-recall)) |
 
 **Choose self-host** if your data must stay on your machine, or you want to run Uteke inside your own infrastructure.
 **Choose Cloud** if you want one memory across several devices and agents without running a server.
