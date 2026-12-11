@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vitepress dev",
-    "build": "vitepress build",
-    "preview": "vitepress preview"
+    "build": "node .vitepress/lint-badges.mjs && vitepress build",
+    "preview": "vitepress preview",
+    "lint:badges": "node .vitepress/lint-badges.mjs"
   },
   "keywords": [],
   "author": "",
