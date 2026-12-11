@@ -43,10 +43,16 @@ jobs:
             exit 1
           fi
 
+      - name: Stage deploy tree (theme base is /uteke/docs/)
+        run: |
+          mkdir -p deploy-staging/uteke/docs
+          cp -R docs/.vitepress/dist/. deploy-staging/uteke/docs/
+          printf '/ /uteke/docs/ 308\n/* /uteke/docs/:splat 308\n' > deploy-staging/_redirects
+
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           preCommands: npx wrangler pages project create uteke --production-branch=main || true
-          command: pages deploy docs/.vitepress/dist/ --project-name=uteke --commit-dirty=true 
+          command: pages deploy deploy-staging --project-name=uteke --commit-dirty=true 
