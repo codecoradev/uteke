@@ -1,15 +1,18 @@
 //! Unified, bounded graph view for visualisation (`GET /graph`, MCP `uteke_graph`).
 //!
-//! Two stores can hold relations between memories:
+//! Relations live in three tables:
 //!
 //! * `memory_edges` — written automatically on every `remember` (cosine
 //!   links, tag/slug references) and by supersession/consolidation. This is
 //!   where the data actually is.
 //! * `graph_nodes` / `graph_edges` — explicit knowledge-graph entries added
 //!   through `POST /graph/edge` and friends. Almost always empty.
+//! * `memory_document_edges` hold provenance edges from a memory to the
+//!   document it came from, added through `POST /graph/edge` with
+//!   `target_kind: "document"` (#1846). The document is drawn as a node.
 //!
 //! [`Uteke::graph_data`] only ever read the second one, so viewers (Corin)
-//! got an empty graph on real stores. [`Uteke::graph_view`] merges both,
+//! got an empty graph on real stores. [`Uteke::graph_view`] merges them,
 //! keyed by **memory id** (what a viewer can open), restricted to live
 //! memories, optionally limited to one memory's neighbourhood, and bounded.
 
@@ -86,6 +89,10 @@ impl Uteke {
     /// * `node_id` — only edges touching this memory id (its neighbourhood).
     /// * `limit` — maximum number of edges (clamped to `1..=GRAPH_VIEW_MAX_LIMIT`).
     ///
+    /// Provenance edges (#1846) follow `namespace` and the liveness rule on
+    /// their memory side; the document endpoint has no namespace, and
+    /// `node_id` may name the document.
+    ///
     /// Only live (non-deprecated) memories appear, so edges that point at
     /// deprecated memories never reach a viewer.
     pub fn graph_view(
@@ -140,6 +147,47 @@ impl Uteke {
             }
         }
 
+        // --- memory_document_edges: provenance to the source document -------
+        // Scoped like the edges above on the memory side; a document endpoint
+        // has no namespace to match.
+        let mut document_ids: BTreeSet<String> = BTreeSet::new();
+        {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT e.id, e.memory_id, e.document_id, e.edge_type, e.created_at \
+                     FROM memory_document_edges e \
+                     JOIN memories s ON s.id = e.memory_id AND s.deprecated = 0 \
+                     WHERE (?1 IS NULL OR s.namespace = ?1) \
+                       AND (?2 IS NULL OR e.memory_id = ?2 OR e.document_id = ?2) \
+                     ORDER BY e.created_at DESC, e.id DESC LIMIT ?3",
+                )
+                .map_err(|e| Error::db("prepare graph_view provenance edges", e))?;
+            let rows = stmt
+                .query_map(params![namespace, node_id, fetch], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, String>(4)?,
+                    ))
+                })
+                .map_err(|e| Error::db("query graph_view provenance edges", e))?;
+            for row in rows {
+                let (id, memory_id, document_id, ty, at) =
+                    row.map_err(|e| Error::db("read graph_view provenance edge", e))?;
+                edges.push(GraphViewEdge::new(
+                    format!("mde:{id}"),
+                    &memory_id,
+                    &document_id,
+                    &ty,
+                    1.0,
+                    &at,
+                ));
+                document_ids.insert(document_id);
+            }
+        }
+
         // --- explicit graph, re-keyed by memory id ---------------------------
         let explicit = self.graph_data(namespace)?;
         let node_key: HashMap<&str, &str> = explicit
@@ -174,7 +222,7 @@ impl Uteke {
             ));
         }
 
-        // Newest first across both sources, then bound.
+        // Newest first across the sources, then bound.
         edges.sort_by(|a, b| {
             b.created_at
                 .cmp(&a.created_at)
@@ -231,9 +279,49 @@ impl Uteke {
             }
         }
 
+        // --- document endpoints of the provenance edges ----------------------
+        let mut document_nodes: HashMap<String, GraphNode> = HashMap::new();
+        if !document_ids.is_empty() {
+            let doc_list = serde_json::to_string(&document_ids.iter().collect::<Vec<_>>())
+                .map_err(|e| Error::Validation(format!("graph_view document id list: {e}")))?;
+            let mut stmt = conn
+                .prepare(
+                    // A blank title falls back to the slug, so the node is never unlabelled.
+                    "SELECT id, COALESCE(NULLIF(TRIM(title), ''), slug), created_at FROM documents \
+                     WHERE id IN (SELECT value FROM json_each(?1))",
+                )
+                .map_err(|e| Error::db("prepare graph_view documents", e))?;
+            let rows = stmt
+                .query_map(params![doc_list], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(|e| Error::db("query graph_view documents", e))?;
+            for row in rows {
+                let (id, title, created_at) =
+                    row.map_err(|e| Error::db("read graph_view document node", e))?;
+                document_nodes.insert(
+                    id.clone(),
+                    GraphNode {
+                        label: title,
+                        entity_type: Some("document".to_string()),
+                        properties: serde_json::Value::Null,
+                        memory_id: None,
+                        created_at,
+                        id,
+                    },
+                );
+            }
+        }
+
         let mut nodes: Vec<GraphNode> = Vec::new();
         for id in &ids {
             if let Some(n) = memory_nodes.remove(*id) {
+                nodes.push(n);
+            } else if let Some(n) = document_nodes.remove(*id) {
                 nodes.push(n);
             } else if let Some(n) = explicit_by_key.get(id) {
                 // Entity node of the explicit graph (no memory behind it).
@@ -296,6 +384,11 @@ mod tests {
             .filter(|e| e.relation == rel)
             .map(|e| (e.source_id.clone(), e.target_id.clone()))
             .collect()
+    }
+
+    /// A stored document (no embedder needed); its title is its slug.
+    fn doc(u: &Uteke, slug: &str) -> String {
+        crate::test_support::doc_upsert_unembedded(u, slug, "document body")
     }
 
     #[test]
@@ -478,5 +571,119 @@ mod tests {
             "second removal is a no-op"
         );
         assert!(!gs.remove_edge_between("nope", &b).unwrap());
+    }
+
+    /// #1846: a provenance edge is drawn from the memory to its document, the
+    /// document as a node of its own kind.
+    #[test]
+    fn provenance_edges_appear_with_the_document_as_a_node() {
+        let u = open();
+        let a = mem(&u, "staging-2 is the deploy target", "gv");
+        let d = doc(&u, "deploy-guide");
+        u.link_memory_to_document(&a, &d, "derived_from").unwrap();
+
+        let v = u.graph_view(Some("gv"), None, 100).unwrap();
+        assert!(rels(&v, "derived_from").contains(&(a.clone(), d.clone())));
+        let node = v
+            .nodes
+            .iter()
+            .find(|n| n.id == d)
+            .expect("the document is a node");
+        assert_eq!(node.entity_type.as_deref(), Some("document"));
+        assert_eq!(node.label, "deploy-guide");
+        assert_eq!(node.memory_id, None);
+        assert_eq!(v.nodes.iter().filter(|n| n.id == a).count(), 1);
+        // Short and long endpoint names agree, as on the other edges.
+        let e = v
+            .edges
+            .iter()
+            .find(|e| e.relation == "derived_from")
+            .unwrap();
+        assert_eq!((&e.source, &e.target), (&a, &d));
+        assert_eq!(e.weight, 1.0);
+        assert!(v.stats.relation_types.iter().any(|r| r == "derived_from"));
+        assert!(!v.truncated);
+    }
+
+    /// #1846: provenance edges obey the same filters as the other edges: the
+    /// namespace and the liveness of the memory, and `node_id`, which may
+    /// name the document.
+    #[test]
+    fn provenance_edges_follow_namespace_liveness_and_node_id() {
+        let u = open();
+        let mine = mem(&u, "mine", "gv1");
+        let foreign = mem(&u, "foreign", "gv2");
+        let dead = mem(&u, "soon deprecated", "gv1");
+        let bystander = mem(&u, "from another document", "gv1");
+        let shared = doc(&u, "shared-source");
+        let other = doc(&u, "other-source");
+        for (memory, document) in [
+            (&mine, &shared),
+            (&foreign, &shared),
+            (&dead, &shared),
+            (&bystander, &other),
+        ] {
+            u.link_memory_to_document(memory, document, "derived_from")
+                .unwrap();
+        }
+        u.soft_forget(&dead, "test").unwrap();
+        let derived = |v: &GraphView| rels(v, "derived_from");
+
+        // Namespace: this namespace's memories only, newest edge first, the
+        // shared document included.
+        let scoped = u.graph_view(Some("gv1"), None, 100).unwrap();
+        assert_eq!(
+            derived(&scoped),
+            vec![
+                (bystander.clone(), other.clone()),
+                (mine.clone(), shared.clone())
+            ]
+        );
+        assert!(!scoped.nodes.iter().any(|n| n.id == foreign || n.id == dead));
+        // No namespace: every live memory's edge.
+        let all = u.graph_view(None, None, 100).unwrap();
+        assert_eq!(derived(&all).len(), 3);
+        assert!(!all.nodes.iter().any(|n| n.id == dead));
+
+        // node_id = the memory: its own outgoing provenance edge.
+        let hood = u.graph_view(Some("gv1"), Some(&mine), 100).unwrap();
+        assert_eq!(derived(&hood), vec![(mine.clone(), shared.clone())]);
+        // node_id = the document: every live edge reaching it, and their memories.
+        let sources = u.graph_view(None, Some(&shared), 100).unwrap();
+        let mut got = derived(&sources);
+        got.sort();
+        let mut want = vec![
+            (mine.clone(), shared.clone()),
+            (foreign.clone(), shared.clone()),
+        ];
+        want.sort();
+        assert_eq!(got, want);
+        assert!(
+            sources
+                .nodes
+                .iter()
+                .all(|n| n.id == shared || n.id == mine || n.id == foreign)
+        );
+    }
+
+    /// #1846: provenance edges share the edge budget with the other sources.
+    #[test]
+    fn provenance_edges_count_toward_the_limit() {
+        let u = open();
+        let hub = mem(&u, "hub", "gv");
+        for i in 0..4 {
+            let d = doc(&u, &format!("doc-{i}"));
+            u.link_memory_to_document(&hub, &d, "derived_from").unwrap();
+        }
+
+        let few = u.graph_view(Some("gv"), None, 2).unwrap();
+        assert_eq!(rels(&few, "derived_from").len(), 2);
+        assert!(few.truncated);
+        // The memory and the two documents still drawn.
+        assert_eq!(few.nodes.len(), 3);
+
+        let all = u.graph_view(Some("gv"), None, 100).unwrap();
+        assert_eq!(rels(&all, "derived_from").len(), 4);
+        assert!(!all.truncated);
     }
 }
