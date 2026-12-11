@@ -948,7 +948,7 @@ fn tool_doc_move() -> Value {
 fn tool_graph() -> Value {
     serde_json::json!({
         "name": "uteke_graph",
-        "description": "Get the memory graph: nodes (live memories), edges (auto-links, supersession, explicit edges), stats, and the most recent edges.",
+        "description": "Get the memory graph: nodes (live memories, and the documents of provenance edges), edges (auto-links, supersession, explicit edges, provenance edges to documents), stats, and the most recent edges.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1403,14 +1403,15 @@ fn tool_unpin() -> Value {
 fn tool_graph_add_edge() -> Value {
     serde_json::json!({
         "name": "uteke_graph_add_edge",
-        "description": "Add an edge between two memories in the knowledge graph. Both memories must exist. Self-loops are rejected.",
+        "description": "Add an edge in the knowledge graph. By default it joins two memories, which must both exist; with target_kind \"document\" the target is a document ID or slug instead, and the edge records that the memory came from that document (edge_type defaults to 'derived_from'). Self-loops are rejected.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "source": { "type": "string", "description": "Source memory ID" },
-                "target": { "type": "string", "description": "Target memory ID" },
-                "edge_type": { "type": "string", "description": "Edge relation type (default: 'related')" },
-                "weight": { "type": "number", "description": "Edge weight (default: 1.0)" }
+                "target": { "type": "string", "description": "Target memory ID, or the document ID or slug when target_kind is \"document\"" },
+                "target_kind": { "type": "string", "enum": ["memory", "document"], "description": "What `target` names: a memory (the default) or a document" },
+                "edge_type": { "type": "string", "description": "Edge relation type (default: 'related', or 'derived_from' for a document target)" },
+                "weight": { "type": "number", "description": "Edge weight (default: 1.0; not stored for a document target)" }
             },
             "required": ["source", "target"]
         }
@@ -1420,12 +1421,13 @@ fn tool_graph_add_edge() -> Value {
 fn tool_graph_remove_edge() -> Value {
     serde_json::json!({
         "name": "uteke_graph_remove_edge",
-        "description": "Remove an edge between two memories in the knowledge graph.",
+        "description": "Remove an edge from the knowledge graph. By default it joins two memories; with target_kind \"document\" it is the provenance edge between the memory and a document (ID or slug).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "source": { "type": "string", "description": "Source memory ID" },
-                "target": { "type": "string", "description": "Target memory ID" }
+                "target": { "type": "string", "description": "Target memory ID, or the document ID or slug when target_kind is \"document\"" },
+                "target_kind": { "type": "string", "enum": ["memory", "document"], "description": "What `target` names: a memory (the default) or a document" }
             },
             "required": ["source", "target"]
         }
@@ -2495,12 +2497,39 @@ fn exec_graph(uteke: &Uteke, args: &Value) -> Result<ToolResult, String> {
     })
 }
 
+const TARGET_KIND_ERROR: &str = "Invalid 'target_kind': expected 'memory' or 'document'";
+
+/// The `target_kind` argument of the graph edge tools (#1846): `false` for a
+/// memory target (absent, the behaviour before #1846), `true` for a document.
+fn document_target(args: &Value) -> Result<bool, String> {
+    let kind = match &args["target_kind"] {
+        Value::Null => return Ok(false),
+        Value::String(kind) => kind,
+        _ => return Err(TARGET_KIND_ERROR.to_string()),
+    };
+    match kind.as_str() {
+        "memory" => Ok(false),
+        "document" => Ok(true),
+        _ => Err(TARGET_KIND_ERROR.to_string()),
+    }
+}
+
 fn exec_graph_add_edge(uteke: &Uteke, args: &Value) -> Result<ToolResult, String> {
+    let to_document = document_target(args)?;
     let source_arg = args["source"].as_str().ok_or("Missing 'source'")?;
     let source = resolve_id(uteke, source_arg)?;
     let target_arg = args["target"].as_str().ok_or("Missing 'target'")?;
-    let target = resolve_id(uteke, target_arg)?;
-    let edge_type = args["edge_type"].as_str().unwrap_or("related");
+    // A provenance edge names a document, which is not a memory id (#1846).
+    let target = if to_document {
+        target_arg.to_string()
+    } else {
+        resolve_id(uteke, target_arg)?
+    };
+    let edge_type = args["edge_type"].as_str().unwrap_or(if to_document {
+        uteke_core::EDGE_DERIVED_FROM
+    } else {
+        "related"
+    });
     let weight = args["weight"].as_f64().unwrap_or(1.0);
 
     if source == target {
@@ -2510,6 +2539,19 @@ fn exec_graph_add_edge(uteke: &Uteke, args: &Value) -> Result<ToolResult, String
                 text: "Error: self-loop edges are not allowed (source == target)".to_string(),
             }],
             is_error: true,
+        });
+    }
+
+    if to_document {
+        let document_id = uteke
+            .link_memory_to_document(&source, &target, edge_type)
+            .map_err(core_failure)?;
+        return Ok(ToolResult {
+            content: vec![McpContent::Text {
+                r#type: "text".to_string(),
+                text: format!("✓ Added edge: {source} -[{edge_type}]-> document {document_id}"),
+            }],
+            is_error: false,
         });
     }
 
@@ -2555,15 +2597,27 @@ fn exec_graph_add_edge(uteke: &Uteke, args: &Value) -> Result<ToolResult, String
 }
 
 fn exec_graph_remove_edge(uteke: &Uteke, args: &Value) -> Result<ToolResult, String> {
+    let to_document = document_target(args)?;
     let source_arg = args["source"].as_str().ok_or("Missing 'source'")?;
     let source = resolve_id(uteke, source_arg)?;
     let target_arg = args["target"].as_str().ok_or("Missing 'target'")?;
-    let target = resolve_id(uteke, target_arg)?;
+    // A provenance edge names a document, which is not a memory id (#1846).
+    let target = if to_document {
+        target_arg.to_string()
+    } else {
+        resolve_id(uteke, target_arg)?
+    };
 
-    let gs = uteke.graph();
-    let removed = gs
-        .remove_edge_between(&source, &target)
-        .map_err(core_failure)?;
+    let removed = if to_document {
+        uteke
+            .unlink_memory_from_document(&source, &target)
+            .map_err(core_failure)?
+    } else {
+        uteke
+            .graph()
+            .remove_edge_between(&source, &target)
+            .map_err(core_failure)?
+    };
 
     if removed {
         Ok(ToolResult {
@@ -6474,6 +6528,146 @@ mod skill_tool_tests {
         );
         assert_eq!(before, after);
         assert_eq!(u.skill_show("deploy").unwrap().usage.recalled, 0);
+    }
+}
+
+/// `uteke_graph_add_edge` / `uteke_graph_remove_edge` with a document target
+/// (#1846), and the memory-to-memory behaviour they keep by default.
+#[cfg(test)]
+mod graph_edge_mcp_tests {
+    use super::*;
+    use serde_json::json;
+    use uteke_core::test_support::doc_upsert_unembedded;
+
+    const BAD_KIND: &str = "Invalid 'target_kind': expected 'memory' or 'document'";
+
+    fn text(r: &ToolResult) -> String {
+        match &r.content[0] {
+            McpContent::Text { text, .. } => text.clone(),
+        }
+    }
+
+    /// The error of a call that must fail.
+    fn error_text(r: Result<ToolResult, String>) -> String {
+        match r {
+            Err(text) => text,
+            Ok(ok) => panic!("expected an error, got {}", text(&ok)),
+        }
+    }
+
+    #[test]
+    fn add_edge_links_a_memory_to_a_document_by_id_or_slug() {
+        let u = Uteke::open_with_backend(":memory:", None).unwrap();
+        let id = u
+            .remember("staging-2 is the deploy target", &[], None, None)
+            .unwrap();
+        let doc = doc_upsert_unembedded(&u, "deploy-guide", "# Deploy");
+
+        let by_id = exec_graph_add_edge(
+            &u,
+            &json!({"source": id, "target": doc, "target_kind": "document"}),
+        )
+        .unwrap();
+        let by_slug = exec_graph_add_edge(
+            &u,
+            &json!({"source": id, "target": "deploy-guide", "target_kind": "document",
+                    "edge_type": "extracted_from"}),
+        )
+        .unwrap();
+        assert!(!by_id.is_error && !by_slug.is_error);
+        assert!(text(&by_id).contains(&doc), "the text names the document");
+
+        let edges = u.memory_document_edges(&id).unwrap();
+        let mut types: Vec<&str> = edges.iter().map(|e| e.edge_type.as_str()).collect();
+        types.sort_unstable();
+        assert_eq!(types, ["derived_from", "extracted_from"]);
+    }
+
+    #[test]
+    fn an_unknown_end_or_target_kind_is_an_error() {
+        let u = Uteke::open_with_backend(":memory:", None).unwrap();
+        let id = u.remember("known memory", &[], None, None).unwrap();
+        let ghost = "00000000-0000-4000-8000-000000000000";
+
+        let unknown_document = error_text(exec_graph_add_edge(
+            &u,
+            &json!({"source": id, "target": "no-such-doc", "target_kind": "document"}),
+        ));
+        assert_eq!(unknown_document, "document not found: no-such-doc");
+        let unknown_memory = error_text(exec_graph_add_edge(
+            &u,
+            &json!({"source": ghost, "target": "no-such-doc", "target_kind": "document"}),
+        ));
+        assert_eq!(unknown_memory, format!("Memory not found: {ghost}"));
+
+        let bad_kind = error_text(exec_graph_add_edge(
+            &u,
+            &json!({"source": id, "target": "deploy-guide", "target_kind": "banana"}),
+        ));
+        assert_eq!(bad_kind, BAD_KIND);
+        let not_a_string = error_text(exec_graph_remove_edge(
+            &u,
+            &json!({"source": id, "target": "deploy-guide", "target_kind": 1}),
+        ));
+        assert_eq!(not_a_string, BAD_KIND);
+    }
+
+    #[test]
+    fn without_target_kind_the_tools_still_join_and_separate_memories() {
+        let u = Uteke::open_with_backend(":memory:", None).unwrap();
+        let a = u.remember("memory a", &[], None, None).unwrap();
+        let b = u.remember("memory b", &[], None, None).unwrap();
+
+        let added = exec_graph_add_edge(&u, &json!({"source": a, "target": b})).unwrap();
+        assert!(!added.is_error);
+        // An explicit graph edge, not a provenance one.
+        assert!(u.graph().remove_edge_between(&a, &b).unwrap());
+        assert!(u.memory_document_edges(&a).unwrap().is_empty());
+
+        exec_graph_add_edge(&u, &json!({"source": a, "target": b})).unwrap();
+        let removed = exec_graph_remove_edge(&u, &json!({"source": a, "target": b})).unwrap();
+        assert!(!removed.is_error);
+        assert!(
+            !u.graph().remove_edge_between(&a, &b).unwrap(),
+            "it is gone"
+        );
+    }
+
+    #[test]
+    fn remove_edge_removes_a_provenance_edge_only_when_asked() {
+        let u = Uteke::open_with_backend(":memory:", None).unwrap();
+        let id = u
+            .remember("provenance remove probe", &[], None, None)
+            .unwrap();
+        let doc = doc_upsert_unembedded(&u, "gone-doc", "# Gone");
+        exec_graph_add_edge(
+            &u,
+            &json!({"source": id, "target": "gone-doc", "target_kind": "document"}),
+        )
+        .unwrap();
+
+        // The memory path reads the document id as a memory id, refuses it as
+        // unknown, and leaves the provenance edge alone.
+        let untouched = error_text(exec_graph_remove_edge(
+            &u,
+            &json!({"source": id, "target": doc}),
+        ));
+        assert!(untouched.starts_with("Memory not found"), "{untouched}");
+        assert_eq!(u.memory_document_edges(&id).unwrap().len(), 1);
+
+        let removed = exec_graph_remove_edge(
+            &u,
+            &json!({"source": id, "target": "gone-doc", "target_kind": "document"}),
+        )
+        .unwrap();
+        assert!(!removed.is_error);
+        assert!(u.memory_document_edges(&id).unwrap().is_empty());
+        let again = exec_graph_remove_edge(
+            &u,
+            &json!({"source": id, "target": doc, "target_kind": "document"}),
+        )
+        .unwrap();
+        assert!(again.is_error, "nothing left to remove");
     }
 }
 

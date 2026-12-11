@@ -208,8 +208,8 @@ Both transports expose the same 57 tools (MCP protocol version `2025-06-18`):
 | `uteke_doc_update` | Partial document update with chunk rebuild (#589) |
 | `uteke_doc_move` | Move document to new parent (#438) |
 | `uteke_graph` | Get nodes + edges JSON for visualization |
-| `uteke_graph_add_edge` | Create a typed edge between two memories (#542) |
-| `uteke_graph_remove_edge` | Remove an edge between two memories (#542) |
+| `uteke_graph_add_edge` | Create a typed edge between two memories, or with `target_kind: "document"` a provenance edge from a memory to a document (#542, #1846) |
+| `uteke_graph_remove_edge` | Remove an edge between two memories, or with `target_kind: "document"` the provenance edge between a memory and a document (#542, #1846) |
 | `uteke_room_recall` | Semantic recall within a room |
 | `uteke_room_memories` | List memories in a room (#569) |
 | `uteke_room_create` | Create a room |

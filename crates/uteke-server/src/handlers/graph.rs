@@ -36,6 +36,30 @@ pub(super) fn post_graph_edge(c: &mut Call) -> Response<Cursor<Vec<u8>>> {
                 );
             }
 
+            // A provenance edge to a document (#1846): the target is a
+            // document id or slug, and the core checks both ends.
+            if matches!(req_data.target_kind, GraphEdgeTargetKind::Document) {
+                let edge_type = req_data
+                    .edge_type
+                    .as_deref()
+                    .unwrap_or(uteke_core::EDGE_DERIVED_FROM);
+                let linked =
+                    uteke.link_memory_to_document(&req_data.source, &req_data.target, edge_type);
+                return match linked {
+                    Ok(document_id) => ctx.ok_response_for(
+                        req,
+                        &serde_json::json!({
+                            "ok": true,
+                            "target_kind": "document",
+                            "memory_id": req_data.source,
+                            "document_id": document_id,
+                            "edge_type": edge_type,
+                        }),
+                    ),
+                    Err(e) => ctx.core_error(req, &e),
+                };
+            }
+
             let gs = uteke.graph();
 
             // Resolve an input ID to its graph node without creating
@@ -116,8 +140,34 @@ pub(super) fn delete_graph_edge(c: &mut Call) -> Response<Cursor<Vec<u8>>> {
     let source = parse_query_param(query, "source");
     let target = parse_query_param(query, "target");
 
+    // `target_kind=document` selects a provenance edge; absent or `memory`
+    // keeps the graph-edge behaviour (#1846).
+    let target_kind = match parse_query_param(query, "target_kind") {
+        None => GraphEdgeTargetKind::Memory,
+        Some(kind) => match GraphEdgeTargetKind::parse(&kind) {
+            Some(kind) => kind,
+            None => {
+                return ctx.error_response_for(
+                    req,
+                    400,
+                    "target_kind must be 'memory' or 'document'",
+                );
+            }
+        },
+    };
+
     match (&source, &target) {
         (Some(src), Some(tgt)) => {
+            if matches!(target_kind, GraphEdgeTargetKind::Document) {
+                let removed = uteke.unlink_memory_from_document(src, tgt);
+                return match removed {
+                    Ok(true) => ctx.ok_response_for(req, &serde_json::json!({"ok": true})),
+                    Ok(false) => {
+                        ctx.error_response_for(req, 404, format!("Edge not found: {src} -> {tgt}"))
+                    }
+                    Err(e) => ctx.core_error(req, &e),
+                };
+            }
             let gs = uteke.graph();
             // Accept either memory IDs or graph node IDs (#1180) —
             // resolve both sides to node IDs before deleting.

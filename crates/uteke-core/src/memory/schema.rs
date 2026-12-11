@@ -505,6 +505,9 @@ impl super::Store {
                 27 => self.migrate_v26_to_v27()?,
                 // v28: partial index for `list_pinned` (#1804)
                 28 => self.migrate_v27_to_v28()?,
+                // v29: memory_document_edges, a provenance edge from a memory
+                // to the document it came from (#1846)
+                29 => self.migrate_v28_to_v29()?,
                 _ => {
                     // No-op for future versions.
                 }
@@ -1297,6 +1300,32 @@ CREATE INDEX IF NOT EXISTS idx_room_aliases_room ON room_aliases(room_id);",
         Ok(())
     }
 
+    /// v29: the `memory_document_edges` table (#1846), a provenance edge from
+    /// a memory to the document it came from. `SCHEMA` creates it on every
+    /// open, so on the normal upgrade path this step only stamps the
+    /// version; the statements stay here for a store that lost the table.
+    fn migrate_v28_to_v29(&self) -> Result<(), Error> {
+        tracing::info!("Applying schema migration v28 to v29: memory_document_edges table");
+        self.conn
+            .execute_batch(
+                r#"
+                CREATE TABLE IF NOT EXISTS memory_document_edges (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+                    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    edge_type TEXT NOT NULL COLLATE NOCASE DEFAULT 'derived_from',
+                    created_at TEXT NOT NULL,
+                    UNIQUE(memory_id, document_id, edge_type)
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_document_edges_memory ON memory_document_edges(memory_id);
+                CREATE INDEX IF NOT EXISTS idx_memory_document_edges_document ON memory_document_edges(document_id);
+                CREATE INDEX IF NOT EXISTS idx_memory_document_edges_type ON memory_document_edges(edge_type);
+                "#,
+            )
+            .map_err(|e| Error::db("schema migration v28 to v29", e))?;
+        Ok(())
+    }
+
     /// v16: Add author_type column (human|agent) to memories (#1083).
     ///
     /// Distinguishes memories authored by a human (direct user capture) from
@@ -1525,5 +1554,65 @@ CREATE INDEX IF NOT EXISTS idx_room_aliases_room ON room_aliases(room_id);",
             .map_err(|e| Error::db("schema migration v19 to v20", e))?;
         tracing::info!("Migration v19 to v20 complete: FK dropped, Created backfilled");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::store::Store;
+
+    /// The DDL of `memory_document_edges` in a store: its table and named
+    /// indexes with the whitespace collapsed, so two stores compare equal.
+    fn edges_ddl(store: &Store) -> Vec<String> {
+        store
+            .conn
+            .prepare(
+                "SELECT type, sql FROM sqlite_master
+                 WHERE name = 'memory_document_edges'
+                    OR (type = 'index' AND tbl_name = 'memory_document_edges' AND sql IS NOT NULL)
+                 ORDER BY type, name",
+            )
+            .unwrap()
+            .query_map([], |r| {
+                let sql: String = r.get(1)?;
+                Ok(format!(
+                    "{} {}",
+                    r.get::<_, String>(0)?,
+                    sql.split_whitespace().collect::<Vec<_>>().join(" ")
+                ))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    /// #1846: a fresh store gets the table from `SCHEMA` alone (it never runs
+    /// a migration) and an upgraded one from `migrate_v28_to_v29`. Both
+    /// definitions are kept by hand and must describe the same table.
+    #[test]
+    fn v29_migration_builds_the_table_the_base_schema_builds() {
+        let fresh = Store::open(":memory:").unwrap();
+        let upgraded = Store::open(":memory:").unwrap();
+        upgraded
+            .conn
+            .execute_batch("DROP TABLE memory_document_edges;")
+            .unwrap();
+        upgraded.migrate_v28_to_v29().unwrap();
+
+        let ddl = edges_ddl(&upgraded);
+        assert_eq!(ddl, edges_ddl(&fresh));
+        assert_eq!(ddl.len(), 4, "the table and its three indexes: {ddl:?}");
+        let joined = ddl.join("\n");
+        for expected in [
+            "REFERENCES memories(id) ON DELETE CASCADE",
+            "REFERENCES documents(id) ON DELETE CASCADE",
+            "COLLATE NOCASE DEFAULT 'derived_from'",
+            "UNIQUE(memory_id, document_id, edge_type)",
+        ] {
+            assert!(
+                joined.contains(expected),
+                "missing {expected:?} in {joined}"
+            );
+        }
     }
 }

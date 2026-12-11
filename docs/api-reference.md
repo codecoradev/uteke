@@ -148,7 +148,9 @@ Skills close to a skill (`slug`) or to a draft `text` that is not stored (at mos
 
 #### 🟢 `GET` `/graph`
 
-Memory graph for visualisation: live memories as nodes, `memory_edges` (auto-links, supersession) plus explicit graph edges as edges, keyed by memory id. Accepts `?namespace=...`, `?node_id=<memory id>` (that memory's neighbourhood) and `?limit=` (edges, default 500, max 5000); response carries `truncated`. Derived `referenced_by` backlinks are omitted.
+Memory graph for visualisation: live memories as nodes, `memory_edges` (auto-links, supersession) plus explicit graph edges as edges, keyed by memory id. Accepts `?namespace=...`, `?node_id=<memory id>` (that memory's neighbourhood) and `?limit=` (edges, default 500, max 5000); response carries `truncated`. Derived `referenced_by` backlinks are omitted. Provenance edges from a memory to the document it came from (#1846) are edges too, with the document drawn as a node (`entity_type` `document`, node id = document id); `node_id` may also be a document id.
+
+*Related: `1846`*
 
 #### 🟢 `GET` `/provenance`
 
@@ -349,17 +351,17 @@ Get memories that reference a specific document.
 
 #### 🟡 `POST` `/graph/edge`
 
-Add a directed edge between two memories. Accepts memory IDs (a linked graph node is ensured automatically, #1180) or existing graph node IDs. Returns `{ok, source_node, target_node}`.
+Add a directed edge between two memories. Accepts memory IDs (a linked graph node is ensured automatically, #1180) or existing graph node IDs. Returns `{ok, source_node, target_node}`. With `target_kind: "document"` the target is a document ID or slug instead, and the edge records that the memory came from that document (#1846): `edge_type` defaults to `derived_from`, `weight` is not stored, 404 for an unknown memory or document; returns `{ok, target_kind, memory_id, document_id, edge_type}`.
 
 **Request body**: [`GraphEdgeRequest`](#graphedgerequest)
 
-*Related: `1180`*
+*Related: `1180`, `1846`*
 
 #### 🔴 `DELETE` `/graph/edge`
 
-Remove an edge between two nodes. Accepts memory IDs or graph node IDs via `?source=...&target=...` query params (#1180).
+Remove an edge between two nodes. Accepts memory IDs or graph node IDs via `?source=...&target=...` query params (#1180). With `&target_kind=document` it removes the provenance edges between the memory and a document (ID or slug) instead (#1846).
 
-*Related: `1180`*
+*Related: `1180`, `1846`*
 
 #### 🟢 `GET` `/edges`
 
@@ -724,6 +726,7 @@ Nothing is written either way.
 | `edge_type` | any | No |  |
 | `source` | `string` | Yes |  |
 | `target` | `string` | Yes |  |
+| `target_kind` | any | No | What `target` names: `memory` (the default) or `document`. |
 | `weight` | any | No |  |
 
 
