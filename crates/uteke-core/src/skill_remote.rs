@@ -151,7 +151,7 @@ impl SkillRemoteArgs {
 }
 
 /// The answer of one operation; serializes as the object it holds.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 #[serde(untagged)]
 pub enum SkillRemoteAnswer {
     Search(SkillSearchAnswer),
@@ -161,7 +161,7 @@ pub enum SkillRemoteAnswer {
 }
 
 /// `skill search`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct SkillSearchAnswer {
     pub mode: String,
     pub approved_only: bool,
@@ -172,7 +172,7 @@ pub struct SkillSearchAnswer {
 }
 
 /// `skill list`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct SkillListAnswer {
     /// The limit after clamping.
     pub limit: usize,
@@ -183,7 +183,7 @@ pub struct SkillListAnswer {
 }
 
 /// A skill in a remote listing: [`SkillSummary`] without `source_path`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct SkillRemoteSummary {
     pub slug: String,
     pub name: Option<String>,
@@ -212,7 +212,7 @@ impl From<SkillSummary> for SkillRemoteSummary {
 
 /// Everything remote `skill show` returns: [`SkillDetail`] without
 /// `source_path`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct SkillRemoteDetail {
     pub slug: String,
     pub owner: Option<String>,
