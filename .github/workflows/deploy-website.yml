@@ -43,10 +43,18 @@ jobs:
             exit 1
           fi
 
+      - name: Prepare staging tree (site base /uteke/docs/)
+        run: |
+          mkdir -p staging/uteke/docs
+          cp -a docs/.vitepress/dist/. staging/uteke/docs/
+          printf '/* /uteke/docs/:splat 308\n' > staging/_redirects
+          test -f staging/uteke/docs/index.html || { echo "::error::staging tree missing index.html"; exit 1; }
+          grep -q 'uteke/docs/' staging/uteke/docs/index.html || { echo "::error::index.html does not reference /uteke/docs/ base"; exit 1; }
+
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           preCommands: npx wrangler pages project create uteke --production-branch=main || true
-          command: pages deploy docs/.vitepress/dist/ --project-name=uteke --commit-dirty=true 
+          command: pages deploy staging/ --project-name=uteke --commit-dirty=true 
