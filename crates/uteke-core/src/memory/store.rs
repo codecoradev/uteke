@@ -139,6 +139,20 @@ CREATE TABLE IF NOT EXISTS document_chunks (
 CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc ON document_chunks(document_id);
 CREATE INDEX IF NOT EXISTS idx_doc_chunks_heading ON document_chunks(heading);
 
+-- v29: provenance edges from a memory to the document it came from (#1846).
+-- Both foreign keys cascade: deleting the memory or the document removes the edge.
+CREATE TABLE IF NOT EXISTS memory_document_edges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    edge_type TEXT NOT NULL COLLATE NOCASE DEFAULT 'derived_from',
+    created_at TEXT NOT NULL,
+    UNIQUE(memory_id, document_id, edge_type)
+);
+CREATE INDEX IF NOT EXISTS idx_memory_document_edges_memory ON memory_document_edges(memory_id);
+CREATE INDEX IF NOT EXISTS idx_memory_document_edges_document ON memory_document_edges(document_id);
+CREATE INDEX IF NOT EXISTS idx_memory_document_edges_type ON memory_document_edges(edge_type);
+
 -- v3: Room-based collaborative memory tables.
 CREATE TABLE IF NOT EXISTS rooms (
     id TEXT PRIMARY KEY,
@@ -227,7 +241,7 @@ pub(super) const SCHEMA_INDEXES: &[&str] = &[
 ];
 
 /// Current schema version. Increment when adding migrations.
-pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 28;
+pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 29;
 
 /// Persistent SQLite store for memories.
 pub struct Store {
@@ -2208,6 +2222,94 @@ mod tests {
         // Reopening at the current version is a no-op.
         drop(store);
         assert!(Store::open(path).is_ok());
+    }
+
+    /// Rows of `sqlite_master` for `memory_document_edges` (#1846): the table
+    /// and its three named indexes, so 4 when the schema is complete.
+    fn memory_document_edges_objects(conn: &rusqlite::Connection) -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master
+             WHERE (type = 'table' AND name = 'memory_document_edges')
+                OR (type = 'index' AND tbl_name = 'memory_document_edges'
+                    AND name LIKE 'idx_memory_document_edges_%')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    /// #1846: a v28 store (no `memory_document_edges`) reopens at the current
+    /// version with the table and its indexes, and keeps its rows.
+    #[test]
+    fn test_migration_v29_adds_memory_document_edges() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v28.db");
+        let path = path.to_str().unwrap();
+        {
+            let store = Store::open(path).unwrap();
+            store
+                .insert(&make_test_memory("old", "legacy memory", &[]))
+                .unwrap();
+            store
+                .conn
+                .execute_batch(
+                    "DROP TABLE memory_document_edges;
+                     UPDATE schema_version SET version = 28;",
+                )
+                .unwrap();
+        }
+        let store = Store::open(path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), CURRENT_SCHEMA_VERSION);
+        assert!(
+            store.get_by_id("old").unwrap().is_some(),
+            "rows survive the migration"
+        );
+        assert_eq!(
+            memory_document_edges_objects(&store.conn),
+            4,
+            "the table and its three indexes"
+        );
+        // Reopening at the current version is a no-op.
+        drop(store);
+        assert!(Store::open(path).is_ok());
+    }
+
+    /// #1846: a fresh store never runs a migration, so the base schema alone
+    /// must give it `memory_document_edges`, cascading on both foreign keys.
+    #[test]
+    fn fresh_store_has_memory_document_edges() {
+        let store = Store::open(":memory:").unwrap();
+        assert_eq!(memory_document_edges_objects(&store.conn), 4);
+        let mut cascades: Vec<(String, String, String)> = store
+            .conn
+            .prepare("PRAGMA foreign_key_list(memory_document_edges)")
+            .unwrap()
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(6)?,
+                ))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        cascades.sort();
+        assert_eq!(
+            cascades,
+            vec![
+                (
+                    "documents".to_string(),
+                    "document_id".to_string(),
+                    "CASCADE".to_string()
+                ),
+                (
+                    "memories".to_string(),
+                    "memory_id".to_string(),
+                    "CASCADE".to_string()
+                ),
+            ]
+        );
     }
 
     /// #1804: on a store with enough rows, the per-namespace query is served
