@@ -47,7 +47,7 @@ jobs:
         run: |
           mkdir -p deploy-staging/uteke/docs
           cp -R docs/.vitepress/dist/. deploy-staging/uteke/docs/
-          printf '/ /uteke/docs/ 308\n/* /uteke/docs/:splat 308\n' > deploy-staging/_redirects
+          printf '/uteke/docs /uteke/docs/ 308\n/uteke/docs/ /uteke/docs/index.html 200\n/uteke/docs/* /uteke/docs/:splat 200\n/ /uteke/docs/ 308\n/* /uteke/docs/:splat 308\n' > deploy-staging/_redirects
 
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v4
