@@ -1,6 +1,22 @@
 # Changelog
 
-## [Unreleased]
+## [0.24.3] - 2026-12-12
+
+Feature release. Theme: **the CLI reaches past the local machine — cloud mode routes memory, room and
+document commands to a remote endpoint, and the team skill library gains push/pull against Uteke Cloud.**
+Plus explicit recall guidance for MCP agents (an onboarding recall rule and an opt-in per-prompt recall),
+the skill read routes promoted from LAB to CORE (contract Amendment 5), a serde_json bump past two RUSTSEC
+advisories, and a Smithery registry manifest.
+
+**Upgrade notes**
+
+- No schema change: the store stays at schema v28, so a v0.24.2 data directory opens as is and rolling
+  back to 0.24.2 stays possible.
+- Cloud mode is opt-in: without `UTEKE_BASE_URL` and `UTEKE_CLOUD_TOKEN` every command behaves exactly as
+  before, on the local store. `uteke connect <agent> --cloud` writes the pair; the API base for Uteke
+  Cloud is `https://uteke.app/api/v2` (the site root 404s).
+- `uteke skill push` / `skill pull` are cloud-only: they use `UTEKE_BASE_URL` and `UTEKE_CLOUD_TOKEN` and
+  never open the local store.
 
 ### Added
 - **The MCP instructions and tool descriptions say when to call memory** - the MCP `initialize`
@@ -35,13 +51,14 @@
   hash differs from the local one and skipping a package Cloud already holds; `pull <slug>` downloads
   the approved version, checks its package hash against `approved_hash` and writes `<dir>/<slug>` only
   when they match. Both use `UTEKE_BASE_URL` and `UTEKE_CLOUD_TOKEN` and never open the local store.
+- `smithery.yaml` is the Smithery registry manifest for the MCP server (#1826).
 
 ### Changed
 
 - **The skill read routes are CORE (contract Amendment 5)**: `POST /skill/search`, `/skill/list`,
   `/skill/show` and `/skill/similar` and the MCP tools `uteke_skill_search`, `uteke_skill_list`,
   `uteke_skill_show` and `uteke_skill_similar` moved from LAB to CORE on the owner's order of
-  2026-12-08 (contract change history, `kontrak-core-cloud`; Uteke Cloud issue #837), so their answer
+  2026-12-08 (uteke#1827; contract change history, `kontrak-core-cloud`; Uteke Cloud issue #837), so their answer
   shape stays compatible with Uteke Cloud. Nothing changes in what they return; `docs/core-contract.json`
   is regenerated. Writing stays out of the contract: `skill index`, `approve` and `record` are not routes.
 
@@ -51,6 +68,12 @@
   makes every hooked command call `https://uteke.app/<route>` and get a 404. The value is the API
   base, `https://uteke.app/api/v2` for Uteke Cloud; the help text, the error message and the cloud
   mode entry above now say so.
+
+### Security
+
+- **serde_json bumped past two RUSTSEC advisories (#1828)** - 1.0.154 -> 1.0.157, Cargo.lock only,
+  clearing RUSTSEC-2026-0649 and RUSTSEC-2026-0659. Surfaced by the required Cargo Audit check on
+  develop (2026-12-07); the fix landed the same day.
 
 ### Docs
 
@@ -65,6 +88,7 @@
   `benchmarks/longmemeval/COMPARISON.md` has every count with its source, the caveats (no row is held out,
   gbrain returns chunks, all rows are self-reported) and the systems left out. The previous chart compared
   recall_any@5 on 500 questions only.
+- The README gains an Ecosystem section — the first external adopter, Otake, is listed (#1835).
 
 ## [0.24.2] - 2026-11-26
 
