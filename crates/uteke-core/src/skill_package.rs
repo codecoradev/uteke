@@ -116,7 +116,7 @@ pub struct SkillPackage {
 }
 
 /// Why a directory could not be read as a skill package.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct PackageRejection {
     pub path: String,
     pub reason: String,

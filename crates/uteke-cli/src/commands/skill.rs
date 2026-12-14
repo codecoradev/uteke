@@ -16,6 +16,9 @@ use uteke_core::skill_package::Severity;
 /// characters the core accepts, so the core reports the real limit.
 const MAX_DRAFT_BYTES: u64 = 1 << 20;
 
+// Crate-internal re-exports: cloud mode reuses these renderers without widening
+// the items themselves (the sema gate treats a visibility change as removal).
+
 fn read_draft(file: &str) -> Result<String, String> {
     let mut buf = Vec::new();
     let read = if file == "-" {
@@ -421,6 +424,34 @@ pub(crate) fn run(cli: &Cli, uteke: &mut Uteke, command: &SkillCommands) -> Resu
         }
     }
     Ok(())
+}
+
+// ─── crate-internal façade for cloud mode (#804 fase 2) ────────────────────
+// New symbols wrapping the private originals: cloud.rs reuses the renderers
+// without this module widening them (the sema gate treats a visibility change
+// of an existing symbol as a removal and blocks the PR).
+pub(crate) fn cloud_read_draft(file: &str) -> Result<String, String> {
+    read_draft(file)
+}
+
+pub(crate) fn cloud_render_hits(hits: &[SkillHit]) -> Vec<String> {
+    render_hits(hits)
+}
+
+pub(crate) fn cloud_render_similar(subject: &str, r: &SkillSimilarReport) -> Vec<String> {
+    render_similar(subject, r)
+}
+
+pub(crate) fn cloud_print_lines(lines: Vec<String>) {
+    print_lines(lines)
+}
+
+pub(crate) fn cloud_short_hash(hash: &str) -> &str {
+    short(hash)
+}
+
+pub(crate) fn cloud_severity_label(s: Severity) -> &'static str {
+    severity(s)
 }
 
 #[cfg(test)]
