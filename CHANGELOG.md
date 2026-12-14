@@ -3,6 +3,16 @@
 ## [Unreleased]
 
 ### Added
+- **Provenance edges from a memory to its source document (#1846)** - `POST /graph/edge` with
+  `target_kind: "document"` records that a memory came from a document: the target is a document
+  id or slug, `edge_type` defaults to `derived_from`, and an unknown memory or document is a 404.
+  `GET /graph` shows the edge with the document as a node (`entity_type` `document`, node id =
+  document id), `DELETE /graph/edge` with `&target_kind=document` removes it, and deleting the
+  document removes its edges. The MCP tools `uteke_graph_add_edge` and `uteke_graph_remove_edge`
+  take the same `target_kind`, and the structural export round-trips the edges. Schema v29 adds
+  `memory_document_edges`: a binary older than this one refuses the upgraded store, so keep a
+  backup before upgrading. Without `target_kind` the memory-to-memory request and response are
+  unchanged.
 - **The MCP instructions and tool descriptions say when to call memory** - the MCP `initialize`
   instructions now start with a recall rule (`guide::RECALL_WHEN`, also a bullet of the agent guide):
   recall at the start of a task and whenever the user refers to something earlier, remember a decision,

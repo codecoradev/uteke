@@ -987,6 +987,238 @@ mod room_recall_at_tests {
         assert_eq!(status, 400, "missing target param must 400");
     }
 
+    // ── /graph/edge provenance target (#1846) ─────────────────────────
+
+    impl GraphEdgeApp {
+        /// A stored document (no embedder needed); returns its id.
+        fn doc(&self, slug: &str) -> String {
+            let uteke = self.uteke.lock().unwrap();
+            uteke_core::test_support::doc_upsert_unembedded(&uteke, slug, "document body")
+        }
+
+        fn post_edge(&self, body: serde_json::Value) -> (u16, serde_json::Value) {
+            self.call(Method::Post, "/graph/edge", Some(body.to_string()))
+        }
+
+        /// `DELETE /graph/edge` with more query parameters appended.
+        fn delete_edge_with(
+            &self,
+            source: &str,
+            target: &str,
+            extra: &str,
+        ) -> (u16, serde_json::Value) {
+            let url = format!("/graph/edge?source={source}&target={target}{extra}");
+            self.call(Method::Delete, &url, None)
+        }
+
+        fn provenance_edges(&self, memory: &str) -> usize {
+            self.uteke
+                .lock()
+                .unwrap()
+                .memory_document_edges(memory)
+                .unwrap()
+                .len()
+        }
+    }
+
+    #[test]
+    fn graph_edge_post_with_document_target_persists_and_names_it() {
+        let app = GraphEdgeApp::new();
+        let id = app.remember("staging-2 is the deploy target");
+        let doc = app.doc("deploy-guide");
+
+        let (status, resp) = app.post_edge(serde_json::json!({
+            "source": id, "target": doc, "target_kind": "document"
+        }));
+        assert_eq!(status, 200, "{resp}");
+        assert_eq!(
+            resp,
+            serde_json::json!({
+                "ok": true,
+                "target_kind": "document",
+                "memory_id": id,
+                "document_id": doc,
+                "edge_type": "derived_from",
+            })
+        );
+        let stored = app
+            .uteke
+            .lock()
+            .unwrap()
+            .memory_document_edges(&id)
+            .unwrap();
+        assert_eq!(stored.len(), 1, "persisted exactly once");
+        assert_eq!(stored[0].document_id, doc);
+        assert_eq!(stored[0].edge_type, "derived_from");
+
+        // A second POST of the same edge is a no-op that still answers 200.
+        let (status, again) = app.post_edge(serde_json::json!({
+            "source": id, "target": doc, "target_kind": "document"
+        }));
+        assert_eq!(status, 200, "{again}");
+        assert_eq!(again, resp);
+        assert_eq!(app.provenance_edges(&id), 1);
+    }
+
+    #[test]
+    fn graph_edge_post_accepts_a_document_slug_and_shows_it_in_the_graph() {
+        let app = GraphEdgeApp::new();
+        let id = app.remember("linked through a slug");
+        let doc = app.doc("by-slug-doc");
+
+        let (status, resp) = app.post_edge(serde_json::json!({
+            "source": id,
+            "target": "by-slug-doc",
+            "target_kind": "document",
+            "edge_type": "extracted_from",
+        }));
+        assert_eq!(status, 200, "{resp}");
+        // The response names the id the slug resolved to.
+        assert_eq!(resp["document_id"], serde_json::json!(doc));
+        assert_eq!(resp["edge_type"], serde_json::json!("extracted_from"));
+
+        let (_, graph) = app.call(Method::Get, "/graph", None);
+        assert!(
+            graph["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|n| n["id"] == serde_json::json!(doc)
+                    && n["entity_type"] == serde_json::json!("document")
+                    && n["memory_id"].is_null()),
+            "the document is a node: {graph}"
+        );
+        assert!(
+            graph["edges"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["source_id"] == serde_json::json!(id)
+                    && e["target_id"] == serde_json::json!(doc)
+                    && e["relation"] == serde_json::json!("extracted_from")),
+            "the provenance edge is drawn: {graph}"
+        );
+    }
+
+    #[test]
+    fn graph_edge_post_with_document_target_returns_404_for_unknown_ends() {
+        let app = GraphEdgeApp::new();
+        let id = app.remember("known memory");
+        let doc = app.doc("known-doc");
+        let ghost = "00000000-0000-4000-8000-000000000000";
+
+        let (status, resp) = app.post_edge(serde_json::json!({
+            "source": id, "target": "no-such-doc", "target_kind": "document"
+        }));
+        assert_eq!(status, 404, "unknown document: {resp}");
+        let (status, resp) = app.post_edge(serde_json::json!({
+            "source": ghost, "target": doc, "target_kind": "document"
+        }));
+        assert_eq!(status, 404, "unknown memory: {resp}");
+        assert_eq!(
+            app.provenance_edges(&id),
+            0,
+            "a refused POST writes nothing"
+        );
+    }
+
+    #[test]
+    fn graph_edge_post_rejects_an_unknown_target_kind() {
+        let app = GraphEdgeApp::new();
+        let id = app.remember("target kind probe");
+        let (status, resp) = app.post_edge(serde_json::json!({
+            "source": id, "target": id, "target_kind": "banana"
+        }));
+        assert_eq!(status, 400, "{resp}");
+    }
+
+    /// #1846 keeps the memory-to-memory contract: without `target_kind`, or
+    /// with `memory`, the request and the response are what they were, and a
+    /// document id is never taken for one.
+    #[test]
+    fn graph_edge_post_memory_target_is_unchanged() {
+        let app = GraphEdgeApp::new();
+        let id1 = app.remember("unchanged a");
+        let id2 = app.remember("unchanged b");
+
+        let (status, omitted) = app.post_edge(serde_json::json!({ "source": id1, "target": id2 }));
+        assert_eq!(status, 200, "{omitted}");
+        let (status, explicit) = app.post_edge(serde_json::json!({
+            "source": id1, "target": id2, "target_kind": "memory"
+        }));
+        assert_eq!(status, 200, "{explicit}");
+        assert_eq!(
+            omitted, explicit,
+            "an explicit `memory` is the same request as an omitted kind"
+        );
+        let keys: std::collections::BTreeSet<String> =
+            omitted.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(
+            keys.into_iter().collect::<Vec<_>>(),
+            ["ok", "source_node", "target_node"],
+            "no new field in the memory-to-memory response"
+        );
+
+        let doc = app.doc("not-inferred-doc");
+        let (status, resp) = app.post_edge(serde_json::json!({ "source": id1, "target": doc }));
+        assert_eq!(status, 404, "a document id is not inferred: {resp}");
+        assert_eq!(app.provenance_edges(&id1), 0);
+    }
+
+    #[test]
+    fn graph_edge_delete_removes_a_provenance_edge() {
+        let app = GraphEdgeApp::new();
+        let id = app.remember("provenance delete probe");
+        let doc = app.doc("delete-me-doc");
+        let (_, resp) = app.post_edge(serde_json::json!({
+            "source": id, "target": doc, "target_kind": "document"
+        }));
+        assert_eq!(resp["ok"], serde_json::json!(true));
+
+        // Without target_kind the pair is looked up among the graph edges only.
+        let (status, _) = app.delete_edge(&id, &doc);
+        assert_eq!(
+            status, 404,
+            "the memory path leaves a provenance edge alone"
+        );
+        assert_eq!(app.provenance_edges(&id), 1);
+
+        // With it the edge goes, by document id or by slug; then it is gone.
+        let (status, resp) = app.delete_edge_with(&id, &doc, "&target_kind=document");
+        assert_eq!(status, 200, "{resp}");
+        assert_eq!(resp, serde_json::json!({"ok": true}));
+        assert_eq!(app.provenance_edges(&id), 0);
+        let (status, _) = app.delete_edge_with(&id, "delete-me-doc", "&target_kind=document");
+        assert_eq!(status, 404, "deleting a removed edge must 404");
+
+        let (status, _) = app.delete_edge_with(&id, &doc, "&target_kind=banana");
+        assert_eq!(status, 400, "an unknown target_kind must 400");
+    }
+
+    #[test]
+    fn deleting_the_document_removes_its_provenance_edges() {
+        let app = GraphEdgeApp::new();
+        let id = app.remember("cascade probe");
+        let doc = app.doc("vanishing-doc");
+        let (status, resp) = app.post_edge(serde_json::json!({
+            "source": id, "target": doc, "target_kind": "document"
+        }));
+        assert_eq!(status, 200, "{resp}");
+
+        let (status, resp) = app.call(Method::Delete, "/doc/delete?slug=vanishing-doc", None);
+        assert_eq!(status, 200, "{resp}");
+        assert_eq!(app.provenance_edges(&id), 0, "no orphan rows");
+        let (_, graph) = app.call(Method::Get, "/graph", None);
+        assert!(
+            !graph["edges"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["target_id"] == serde_json::json!(doc)),
+            "the edge to the deleted document is gone: {graph}"
+        );
+    }
+
     // ── Namespace management API (#1181) ───────────────────────────────
 
     struct NamespaceApp {

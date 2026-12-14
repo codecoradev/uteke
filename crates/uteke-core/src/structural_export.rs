@@ -36,6 +36,7 @@ pub const SECTIONS: &[&str] = &[
     "graph_nodes",
     "graph_edges",
     "memory_edges",
+    "memory_document_edges",
     "documents",
     "document_chunks",
     "timeline_events",
@@ -70,6 +71,10 @@ impl crate::Uteke {
                      JOIN memories s ON s.id = me.source_id \
                      JOIN memories t ON t.id = me.target_id \
                      WHERE s.deprecated = 0 AND t.deprecated = 0"
+                }
+                "memory_document_edges" => {
+                    "SELECT COUNT(*) FROM memory_document_edges mde \
+                     JOIN memories s ON s.id = mde.memory_id WHERE s.deprecated = 0"
                 }
                 "timeline_events" => {
                     "SELECT COUNT(*) FROM timeline_events te \
@@ -217,6 +222,14 @@ impl crate::Uteke {
                  JOIN memories s ON s.id = me.source_id \
                  JOIN memories t ON t.id = me.target_id \
                  WHERE s.deprecated = 0 AND t.deprecated = 0",
+            ),
+            (
+                // #1243, #1846: a provenance edge exists only while its memory is live.
+                "memory_document_edge",
+                "SELECT mde.memory_id, mde.document_id, mde.edge_type, mde.created_at \
+                 FROM memory_document_edges mde \
+                 JOIN memories s ON s.id = mde.memory_id \
+                 WHERE s.deprecated = 0",
             ),
             (
                 // #1243: events of a soft-deleted memory are dropped with it.
@@ -398,6 +411,9 @@ impl crate::Uteke {
         // room_documents has no FK on doc_slug, but restore it after documents
         // (pass 2) for clarity of dependency ordering (#1078).
         let mut pending_room_documents: Vec<serde_json::Value> = Vec::new();
+        // Both ends are foreign keys (memories, documents), so these are
+        // restored after both (#1846).
+        let mut pending_memory_document_edges: Vec<serde_json::Value> = Vec::new();
         let mut tombstones: Vec<crate::Tombstone> = Vec::new();
         let mut rest: Vec<serde_json::Value> = Vec::new();
 
@@ -415,6 +431,7 @@ impl crate::Uteke {
                 "document_chunk" => pending_chunks.push(v),
                 "graph_node" => pending_nodes.push(v),
                 "graph_edge" => pending_graph_edges.push(v),
+                "memory_document_edge" => pending_memory_document_edges.push(v),
                 "room_document" => pending_room_documents.push(v),
                 "rejected_value" => {
                     if let Ok(t) = serde_json::from_value::<crate::Tombstone>(v) {
@@ -772,6 +789,28 @@ impl crate::Uteke {
             *counts.entry("document_chunks".into()).or_default() += n;
         }
 
+        // memory_document_edges: memories and documents are both in by now.
+        for v in &pending_memory_document_edges {
+            let r = &v["row"];
+            let memory_id = r[0].as_str().unwrap_or("");
+            // The memory was refused by a tombstone: its edges go with it.
+            if skipped.contains(memory_id) {
+                continue;
+            }
+            let n = conn
+                .execute(
+                    "INSERT OR IGNORE INTO memory_document_edges (memory_id, document_id, edge_type, created_at) VALUES (?1,?2,?3,?4)",
+                    rusqlite::params![
+                        memory_id,
+                        r[1].as_str().unwrap_or(""),
+                        r[2].as_str().unwrap_or(crate::EDGE_DERIVED_FROM),
+                        r[3].as_str().unwrap_or(""),
+                    ],
+                )
+                .map_err(|e| Error::db_msg(format!("import memory_document_edge: {e}")))?;
+            *counts.entry("memory_document_edges".into()).or_default() += n;
+        }
+
         // graph_nodes (before graph_edges — FK source/target → graph_nodes.id)
         for v in &pending_nodes {
             let r = &v["row"];
@@ -925,6 +964,10 @@ mod tests {
             "INSERT INTO timeline_events (memory_id, event_type, event_data, created_at) VALUES ('m1','created','{}',?1)",
             [now],
         ).unwrap();
+        conn.execute(
+            "INSERT INTO memory_document_edges (memory_id, document_id, edge_type, created_at) VALUES ('m1','d1','derived_from',?1)",
+            [now],
+        ).unwrap();
 
         let exported = src.export_full().unwrap();
         let first_line = exported.lines().next().unwrap();
@@ -938,6 +981,7 @@ mod tests {
             ("room_memories", 1),
             ("room_documents", 1),
             ("memory_edges", 1),
+            ("memory_document_edges", 1),
             ("documents", 1),
             ("document_chunks", 1),
             ("graph_nodes", 2),
@@ -965,6 +1009,7 @@ mod tests {
             ("room_memories", 1),
             ("room_documents", 1),
             ("memory_edges", 1),
+            ("memory_document_edges", 1),
             ("documents", 1),
             ("document_chunks", 1),
             ("graph_nodes", 2),
@@ -998,6 +1043,18 @@ mod tests {
             .query_row("SELECT slug FROM documents WHERE id='d1'", [], |r| r.get(0))
             .unwrap();
         assert_eq!(doc, "rt-doc");
+        let provenance: (String, String) = dconn
+            .query_row(
+                "SELECT memory_id, edge_type FROM memory_document_edges WHERE document_id='d1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            provenance,
+            ("m1".to_string(), "derived_from".to_string()),
+            "the provenance edge round-trips"
+        );
         // chunk created_at must survive the round-trip (code-scanning alert:
         // a missing column in the dump SELECT silently restored empty strings)
         let chunk_ts: String = dconn
@@ -1077,6 +1134,19 @@ mod tests {
             [now],
         ).unwrap();
         conn.execute(
+            "INSERT INTO documents (id, slug, title, content, namespace, author, tags, metadata, version, content_type, created_at, updated_at, depth, sort_order, has_children) \
+             VALUES ('d1','dead-ref-doc','Dead Ref Doc','body',NULL,NULL,'[]','{}',1,'markdown',?1,?1,0,0,0)",
+            [now],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO memory_document_edges (memory_id, document_id, edge_type, created_at) VALUES ('m1','d1','derived_from',?1)",
+            [now],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO memory_document_edges (memory_id, document_id, edge_type, created_at) VALUES ('m2','d1','derived_from',?1)",
+            [now],
+        ).unwrap();
+        conn.execute(
             "INSERT INTO timeline_events (memory_id, event_type, event_data, created_at) VALUES ('m2','created','{}',?1)",
             [now],
         ).unwrap();
@@ -1101,6 +1171,10 @@ mod tests {
         assert_eq!(
             sections["memory_edges"], 0,
             "edge into the dead memory is filtered"
+        );
+        assert_eq!(
+            sections["memory_document_edges"], 1,
+            "the dead memory's provenance edge is filtered"
         );
         assert_eq!(
             sections["timeline_events"], 0,
@@ -1150,6 +1224,13 @@ mod tests {
         assert_eq!(
             result["imported"]["timeline_events"].as_u64().unwrap_or(0),
             0
+        );
+        assert_eq!(
+            result["imported"]["memory_document_edges"]
+                .as_u64()
+                .unwrap_or(0),
+            1,
+            "only the live memory's provenance edge is restored"
         );
 
         let dconn = dst.graph_store();
