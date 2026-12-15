@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// Post-build sitemap generator (uteke#1845, tag-day item 6; owner decision:
-// docs.uteke.app dropped -> canonical host uteke.pages.dev).
+// Post-build sitemap generator (uteke#1845, tag-day item 6; owner decisions:
+// docs.uteke.app dropped 2026-12-10; docs served at uteke.app/docs from
+// 2026-12-15, with the Pages staging tree kept under /uteke/docs/ - the edge
+// proxy maps /docs/* onto it).
 // Why a generator: the fleet preset createConfig() whitelists options and does
 // not forward VitePress's sitemap key, so config-level sitemap is ignored.
 // Base is derived from the built index.html (theme-owned), not hardcoded.
@@ -10,7 +12,10 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.resolve(here, '..', '.vitepress', 'dist');
-const HOST = 'https://uteke.pages.dev'; // final canonical host after the drop
+const HOST = 'https://uteke.app'; // canonical promo host (edge proxy serves /docs)
+// Public base on the canonical host. Pages keeps the theme base /uteke/docs/
+// internally; the edge proxy maps uteke.app/docs/* onto it.
+const PUBLIC_BASE = '/docs/';
 
 const indexHtml = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
 const asset = indexHtml.match(/href="([^"]*\/assets\/[^"]*)"/);
@@ -29,7 +34,7 @@ const walk = dir => {
       let route = path.relative(dist, p).replace(/\\/g, '/');
       route = route.replace(/index\.html$/, '');
       route = route.replace(/\.html$/, '');
-      urls.push(HOST + base + route);
+      urls.push(HOST + PUBLIC_BASE + route);
     }
   }
 };
@@ -40,4 +45,4 @@ const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.s
   .map(u => `  <url><loc>${u}</loc></url>`)
   .join('\n')}\n</urlset>\n`;
 fs.writeFileSync(path.join(dist, 'sitemap.xml'), xml);
-console.log(`gen-sitemap: ${urls.length} URLs, base ${base}, first ${urls[0]}`);
+console.log(`gen-sitemap: ${urls.length} URLs, build base ${base}, public ${PUBLIC_BASE}, first ${urls[0]}`);
