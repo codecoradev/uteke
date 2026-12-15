@@ -40,6 +40,10 @@ hook:
   mode: warn          # "warn" (print but allow) or "block" (fail commit)
   min_severity: major # minimum severity to trigger hook action
   max_diff_size: 5242880 # max 5MB diff chars before refusing
+  # Opt-in deterministic pre-gate (cora-code#826): deny instantly on blocking
+  # deterministic findings without waiting for the LLM; LLM review still runs
+  # for CI. Requires cora >= 0.22.0.
+  deterministic_fast_fail: true
 
 # Output settings
 output:
