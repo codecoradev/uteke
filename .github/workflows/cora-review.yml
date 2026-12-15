@@ -59,7 +59,7 @@ jobs:
           # intermittently (run 49222993578 resolved nothing after the API
           # and the redirect both failed) and a missing cora binary yields
           # an empty verdict that still shows up as a green check.
-          cora-version: v0.21.1
+          cora-version: v0.22.0
           # The action defaults to origin/develop. For a PR into main that makes
           # `git diff origin/develop...HEAD` empty (release PRs carry develop's
           # tree), so Cora reported "empty result" and never reviewed the diff.
