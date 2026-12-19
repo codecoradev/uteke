@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 ### Added
+- **Batched embedding (#1853)** - `Embedder::embed_batch(&[&str])` returns N vectors for N texts in order.
+  The default calls `embed` per text; `OnnxEmbedder` pads texts of similar length into shared ORT runs (at most
+  16 rows and 128 padded tokens per run, right padding with a zero attention mask) and matches single runs
+  to cosine > 0.99999. Measured on 2 cores with 32 texts: 1.20× for ~5-word texts, 1.06× for ~12 words, unchanged from
+  ~40 words. `embed` itself is unchanged.
 - **ONNX session options for servers and shared hosts (#1864)** - `OnnxEmbedder::with_options(OnnxOptions)`
   sets the ORT CPU arena, intra-op spinning and thread count; `OnnxEmbedder::new()` keeps today's settings
   (arena on, spinning on, all cores). With the arena off, buffers go back to the allocator after each run, so

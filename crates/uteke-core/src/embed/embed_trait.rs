@@ -22,6 +22,14 @@ pub trait Embedder: Send + Sync {
     /// Embed a text string, returning an f32 vector.
     fn embed(&self, text: &str) -> Result<Vec<f32>, Error>;
 
+    /// Embed several texts: N in, N out, order preserved. The default calls
+    /// [`Embedder::embed`] for each text; a backend that can run them
+    /// together (the ONNX engine pads them into batched runs, #1853)
+    /// overrides it.
+    fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, Error> {
+        texts.iter().map(|t| self.embed(t)).collect()
+    }
+
     /// Embedding dimensions (e.g., 768 for EmbeddingGemma).
     fn dims(&self) -> usize;
 
