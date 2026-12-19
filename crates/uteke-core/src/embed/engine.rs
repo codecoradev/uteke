@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -37,6 +38,57 @@ const MODEL_CHECKSUMS: &[(&str, &str)] = &[
     ),
 ];
 
+/// ONNX Runtime session settings for [`OnnxEmbedder`].
+///
+/// The defaults keep the behaviour every client already has. Servers and
+/// shared hosts can trade a little latency for memory or CPU (#1864):
+///
+/// - `cpu_arena: false` returns buffers to the allocator after each run, so
+///   RSS falls back after a long input instead of staying at its peak.
+/// - `spinning: false` stops idle intra-op threads from busy-waiting. Measured
+///   on 2 cores: a short text 29.4 -> 34.7 ms, CPU at low traffic 39% -> 25%.
+/// - `threads` sets the intra-op thread count (`None` = all cores).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct OnnxOptions {
+    /// ORT CPU memory arena (and memory pattern). Default `true`.
+    pub cpu_arena: bool,
+    /// Intra-op thread spinning. Default `true`.
+    pub spinning: bool,
+    /// Intra-op threads; `None` = `available_parallelism()`. Default `None`.
+    pub threads: Option<usize>,
+}
+
+impl Default for OnnxOptions {
+    fn default() -> Self {
+        Self {
+            cpu_arena: true,
+            spinning: true,
+            threads: None,
+        }
+    }
+}
+
+impl OnnxOptions {
+    /// Set [`OnnxOptions::cpu_arena`].
+    pub fn cpu_arena(mut self, on: bool) -> Self {
+        self.cpu_arena = on;
+        self
+    }
+
+    /// Set [`OnnxOptions::spinning`].
+    pub fn spinning(mut self, on: bool) -> Self {
+        self.spinning = on;
+        self
+    }
+
+    /// Set [`OnnxOptions::threads`]; `0` means all cores.
+    pub fn threads(mut self, n: usize) -> Self {
+        self.threads = (n > 0).then_some(n);
+        self
+    }
+}
+
 /// ONNX-based embedding engine using EmbeddingGemma Q4 (768d).
 ///
 /// Implements the [`Embedder`] trait. Uses **separate locks** for the
@@ -59,6 +111,11 @@ pub struct OnnxEmbedder {
     /// Serializes the one-time model load (double-check locking pattern).
     /// Prevents duplicate 188MB downloads under concurrent first calls.
     init_lock: Mutex<()>,
+    /// Set (Release) once session and tokenizer are stored, so the per-call
+    /// fast path does not take the session lock and queue behind inference.
+    loaded: AtomicBool,
+    /// Session settings used at load time.
+    options: OnnxOptions,
 }
 
 impl OnnxEmbedder {
@@ -68,11 +125,23 @@ impl OnnxEmbedder {
     /// `embed()` call (`lazy_load()`). This allows `CachingEmbedder` to skip
     /// the model load entirely when serving from cache (#896).
     pub fn new() -> Result<Self, Error> {
+        Self::with_options(OnnxOptions::default())
+    }
+
+    /// Like [`OnnxEmbedder::new`], with explicit ONNX Runtime session settings.
+    pub fn with_options(options: OnnxOptions) -> Result<Self, Error> {
         Ok(Self {
             session: Mutex::new(None),
             tokenizer: Mutex::new(None),
             init_lock: Mutex::new(()),
+            loaded: AtomicBool::new(false),
+            options,
         })
+    }
+
+    /// The session settings this engine loads with.
+    pub fn options(&self) -> OnnxOptions {
+        self.options
     }
 
     /// Lazily load the ONNX model on first use.
@@ -81,16 +150,11 @@ impl OnnxEmbedder {
     /// 188MB downloads. Does NOT permanently cache failures: if `load_model()`
     /// returns an error, the next call will retry.
     fn lazy_load(&self) -> Result<(), Error> {
-        // Fast path: already initialized (session is the sentinel — it is
-        // stored LAST, so if session.is_some() then tokenizer is guaranteed set)
-        {
-            let session = self
-                .session
-                .lock()
-                .map_err(|_| Error::lock("ONNX session during lazy_load fast path"))?;
-            if session.is_some() {
-                return Ok(());
-            }
+        // Fast path: already initialized. An atomic flag, not the session
+        // lock: under concurrency that lock is held for a whole inference, so
+        // checking it here made every caller wait one extra run.
+        if self.loaded.load(Ordering::Acquire) {
+            return Ok(());
         }
 
         // Slow path: acquire init lock. This serializes the one-time load.
@@ -113,7 +177,7 @@ impl OnnxEmbedder {
 
         // We are the winner: load the model.
         // Note: we do NOT cache failures — transient errors should retry.
-        let loaded = Self::load_model()?;
+        let loaded = Self::load_model(self.options)?;
 
         // Store tokenizer FIRST, then session. Session is the sentinel —
         // other threads see is_some() only after both are stored, so there
@@ -130,12 +194,15 @@ impl OnnxEmbedder {
             .lock()
             .map_err(|_| Error::lock("ONNX session during store"))?;
         *session = Some(loaded.0);
+        self.loaded.store(true, Ordering::Release);
         Ok(())
     }
 
     /// Download model files (if needed) and load ONNX session + tokenizer.
     /// Called once on first `embed()` invocation.
-    fn load_model() -> Result<(ort::session::Session, tokenizers::Tokenizer), Error> {
+    fn load_model(
+        options: OnnxOptions,
+    ) -> Result<(ort::session::Session, tokenizers::Tokenizer), Error> {
         // ── Pre-flight: Initialize ORT environment with the correct library ──
         // This detects AVX2 support and loads the appropriate ONNX Runtime shared
         // library (standard AVX2 or legacy SSE4.2 sidecar). Must run before any
@@ -192,17 +259,35 @@ impl OnnxEmbedder {
             verify_checksum(&tokenizer_path, "tokenizer.json")?;
         }
 
-        // Load ONNX session — use all cores for intra-op parallelism
-        let num_threads = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4);
+        // Load ONNX session — all cores for intra-op parallelism unless the
+        // caller set a thread count.
+        let num_threads = options.threads.unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4)
+        });
         let environment = ort_init::environment().ok_or_else(|| {
             Error::embed_msg("ONNX Runtime environment is not initialized".to_string())
         })?;
-        let session = ort::session::Session::builder(environment)
+        let mut builder = ort::session::Session::builder(environment)
             .map_err(|e| Error::embed("ONNX session builder", e))?
             .with_intra_threads(num_threads)
-            .map_err(|e| Error::embed("ONNX intra_threads config", e))?
+            .map_err(|e| Error::embed("ONNX intra_threads config", e))?;
+        if !options.cpu_arena {
+            builder = builder
+                .with_execution_providers([ort::ep::CPU::default()
+                    .with_arena_allocator(false)
+                    .build()])
+                .map_err(|e| Error::embed("ONNX CPU provider config", e))?
+                .with_memory_pattern(false)
+                .map_err(|e| Error::embed("ONNX memory pattern config", e))?;
+        }
+        if !options.spinning {
+            builder = builder
+                .with_intra_op_spinning(false)
+                .map_err(|e| Error::embed("ONNX spinning config", e))?;
+        }
+        let session = builder
             .commit_from_file(&model_path)
             .map_err(|e| Error::embed("load ONNX model", e))?;
 
@@ -560,5 +645,38 @@ fn set_owner_only_permissions(path: &std::path::Path) {
         if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
             tracing::warn!("Failed to set permissions on {}: {e}", path.display());
         }
+    }
+}
+
+#[cfg(test)]
+mod options_tests {
+    use super::*;
+
+    #[test]
+    fn defaults_keep_the_current_session_settings() {
+        let o = OnnxOptions::default();
+        assert!(o.cpu_arena);
+        assert!(o.spinning);
+        assert_eq!(o.threads, None);
+        assert_eq!(OnnxEmbedder::new().unwrap().options(), o);
+    }
+
+    #[test]
+    fn builders_set_each_field_and_zero_threads_means_all_cores() {
+        let o = OnnxOptions::default()
+            .cpu_arena(false)
+            .spinning(false)
+            .threads(2);
+        assert!(!o.cpu_arena);
+        assert!(!o.spinning);
+        assert_eq!(o.threads, Some(2));
+        assert_eq!(o.threads(0).threads, None);
+        assert_eq!(OnnxEmbedder::with_options(o).unwrap().options(), o);
+    }
+
+    #[test]
+    fn a_new_engine_is_not_loaded() {
+        let e = OnnxEmbedder::new().unwrap();
+        assert!(!e.loaded.load(Ordering::Acquire));
     }
 }
