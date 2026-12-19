@@ -168,7 +168,7 @@ pub use tombstone::Tombstone;
 
 pub use embed::Embedder;
 #[cfg(feature = "onnx")]
-pub use embed::OnnxEmbedder;
+pub use embed::{OnnxEmbedder, OnnxOptions};
 pub use engine_settings::EngineSettings;
 pub use error::{Error, ErrorClass, format_bytes};
 pub use open_config::OpenConfig;

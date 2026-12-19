@@ -3,6 +3,12 @@
 ## [Unreleased]
 
 ### Added
+- **ONNX session options for servers and shared hosts (#1864)** - `OnnxEmbedder::with_options(OnnxOptions)`
+  sets the ORT CPU arena, intra-op spinning and thread count; `OnnxEmbedder::new()` keeps today's settings
+  (arena on, spinning on, all cores). With the arena off, buffers go back to the allocator after each run, so
+  RSS falls back after a long input; with spinning off, idle threads stop busy-waiting (measured on 2 cores:
+  a short text 29.4 to 34.7 ms, CPU at low traffic 39% to 25%). The per-call ready check is now an atomic flag
+  instead of the session lock, so concurrent callers no longer wait one extra inference behind it.
 - **Provenance edges from a memory to its source document (#1846)** - `POST /graph/edge` with
   `target_kind: "document"` records that a memory came from a document: the target is a document
   id or slug, `edge_type` defaults to `derived_from`, and an unknown memory or document is a 404.
