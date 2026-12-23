@@ -417,9 +417,12 @@ impl RecallRequest {
     }
 
     /// Whether this request pages (carries a `cursor` or a `metadata`
-    /// filter, #1868).
+    /// filter, #1868). A present-but-empty `metadata` object also pages:
+    /// it opts the request into the paged path with no filter, so a client
+    /// can page the unfiltered set - the bare non-paged response stays the
+    /// default for calls that send neither field.
     pub fn is_paged(&self) -> bool {
-        self.cursor.is_some() || self.metadata_filter().is_some()
+        self.cursor.is_some() || self.metadata.is_some()
     }
 }
 

@@ -407,33 +407,49 @@ impl Uteke {
         let strategy = req
             .strategy(defaults.default_strategy)
             .map_err(|e| Error::Validation(e.to_string()))?;
-        // A whole page beyond the seed's `limit` semantics: the ordering is
-        // over the full candidate set, so fetch the page slice window. The
-        // metadata filter narrows the set, so the fetch window widens to
-        // cover rows the filter may drop before the page.
-        let page_end = offset.saturating_add(limit);
-        let fetch_limit = match metadata {
-            None => page_end,
-            Some(_) => page_end.saturating_mul(3).max(page_end + 10),
-        }
-        .min(crate::recall_filter::MAX_WINDOW);
+        // The ordering must be over the WHOLE candidate set, not a window
+        // sized to the page: a window of exactly `offset + limit` can never
+        // prove there is a next page, and a window widened only for the
+        // metadata filter drops selective matches beyond it. So fetch the
+        // same bounded candidate window the non-paged paths use and cut the
+        // page afterwards; a set beyond the window ends at the window edge
+        // (documented in the API docs).
+        let fetch_limit = crate::recall_filter::MAX_WINDOW;
         let search_type = req
             .search_type()
             .map_err(|e| Error::Validation(e.to_string()))?;
         let tag_vec = req.tag_filter();
-        let results = self.recall_unified(
-            &req.query,
+        let filter = req.result_filter(defaults.min_score_strict);
+        let mut results = filter.fetch(
+            self,
             fetch_limit,
-            tag_vec.as_deref(),
-            req.namespace.as_deref(),
-            min_score,
-            search_type,
-            req.entity.as_deref(),
-            req.category.as_deref(),
-            req.enrich,
-            strategy,
+            |n| {
+                self.recall_unified(
+                    &req.query,
+                    n,
+                    tag_vec.as_deref(),
+                    req.namespace.as_deref(),
+                    min_score,
+                    search_type,
+                    req.entity.as_deref(),
+                    req.category.as_deref(),
+                    req.enrich,
+                    strategy,
+                )
+            },
+            |f, r| f.keep_unified(r),
+            |r| r.memory_id.as_deref(),
         )?;
-        let mut results = results;
+        // Temporal filters, same semantics as the non-paged unified path:
+        // rows outside the window are excluded BEFORE the ordering and the
+        // cut, never silently dropped.
+        if req.after.is_some() || req.before.is_some() {
+            results.retain(|r| {
+                r.created_at.as_ref().is_some_and(|t| {
+                    req.after.is_none_or(|a| t >= &a) && req.before.is_none_or(|b| t <= &b)
+                })
+            });
+        }
         sort_unified(&mut results);
         if let Some(f) = metadata {
             results.retain(|r| {

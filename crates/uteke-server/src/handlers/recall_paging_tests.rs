@@ -65,11 +65,22 @@ fn recall(app: &Mutex<Uteke>, body: serde_json::Value) -> serde_json::Value {
 }
 
 fn result_ids(page: &serde_json::Value) -> Vec<String> {
-    page["results"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| r["memory_id"].as_str().unwrap().to_string())
+    // Three shapes a page can take: the bare memory-only array (rows wrap the
+    // memory object), the unified ranked array (rows carry `memory_id`), and
+    // the `{results, next_cursor}` envelope (rows carry `memory_id`).
+    let rows = match page.as_array() {
+        Some(rows) => rows,
+        None => page["results"].as_array().expect("a results array"),
+    };
+    rows.iter()
+        .map(|r| {
+            r["memory_id"]
+                .as_str()
+                .or_else(|| r["memory"]["id"].as_str())
+                .or_else(|| r["id"].as_str())
+                .unwrap_or_else(|| panic!("no id in row: {r}"))
+                .to_string()
+        })
         .collect()
 }
 
@@ -85,13 +96,19 @@ fn three_pages_cover_the_result_set_without_duplicates_or_gaps() {
             "namespace": null,
             "limit": 4,
             "strategy": "fusion",
+            // An empty metadata object = paged mode with no filter: the
+            // request opts into paging, the result set is unfiltered.
+            "metadata": {},
         });
         if let Some(c) = &cursor {
             body["cursor"] = serde_json::json!(c);
         }
         let page = recall(&app, body);
         let ids = result_ids(&page);
-        assert_eq!(ids.len(), 4, "page {page_no} is full");
+        // 10 memories at limit 4: pages are 4, 4, 2 - the last page is short
+        // and the envelope carries no next_cursor there.
+        let expected = [4, 4, 2][page_no];
+        assert_eq!(ids.len(), expected, "page {page_no} size");
         for id in &ids {
             assert!(!seen.contains(id), "duplicate {id} on page {page_no}");
             seen.push(id.clone());
