@@ -138,6 +138,14 @@ Options:
 
     if command -v "${BINARY_NAME}" &>/dev/null; then
         info "✓ Uteke ${installed_version} installed successfully!"
+        echo ""
+        echo "  Next step — connect your agents (no API keys needed):"
+        echo ""
+        echo "    uteke onboard"
+        echo ""
+        echo "  The wizard detects your install, configures extraction,"
+        echo "  and wires up Claude / Codex / Cursor automatically."
+        echo ""
     else
         warn "Uteke installed but not in PATH."
         echo ""
