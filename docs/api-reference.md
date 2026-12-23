@@ -849,11 +849,13 @@ Request for memory feedback / trust scoring (#718).
 | `before` | any | No | Temporal range filter: only return memories created at or before this RFC3339 timestamp (#902). |
 | `budget_chars` | any | No | Character budget for `pack` (default 4000). |
 | `category` | any | No | Filter by category metadata. |
+| `cursor` | any | No | Cursor continuation (#1868): the opaque `next_cursor` of a previous page. Absent = first page, and the response is exactly the pre-#1868 one. Rejected (400) together with explain, pack, at and strict. |
 | `enrich` | `boolean` | No | Enrich results with cross-entity links (doc↔memory) (#689). When true, populates `linked_doc_slugs` on memory results and `linked_memory_ids` on document results. |
 | `entity` | any | No | Filter by entity metadata. |
 | `exclude_ids` | any | No | Memory IDs already injected this turn; excluded from pack results (reported as `skipped` with reason `excluded`). |
 | `explain` | `boolean` | No | Explain mode (#1160): return per-result ranking signals alongside each memory. Memory-only recall — rejected (400) together with search_type/unified, at, before/after. |
 | `limit` | `integer` | No |  |
+| `metadata` | any | No | Metadata equality filter (#1868): a JSON object of key/value pairs; a result matches when its stored metadata equals every pair (strings as strings, numbers via f64). Must be an object when present. |
 | `min_score` | any | No | Minimum similarity score (0.0-1.0). Results below are filtered. Default: 0.0 (no filtering). Compares against `score`; `strict` compares against `similarity`. |
 | `min_trust` | any | No | Lowest provenance tier to return (#1651): `human`, `agent`, `external` or `untrusted` (lowercase). Filters the tier (author_type + source_type) only, before the limit is applied. author_type is self-declared, so this is a convenience filter, not a security boundary, and it is not a trust state. |
 | `namespace` | any | No |  |
@@ -863,8 +865,6 @@ Request for memory feedback / trust scoring (#718).
 | `strategy` | any | No | Recall strategy: "fusion" (default since 0.16.0), "vector", "fts5", "hybrid", or "graph" (#900, #1034, #1123). When absent, the server falls back to `[recall] default_strategy` from uteke.toml, then to "fusion" — matching the CLI default. Invalid values return HTTP 400. |
 | `strict` | `boolean` | No | Confident matches only (#1650): keep a hit when its `similarity` (the vector-leg cosine) reaches `[recall] min_score_strict` (default 0.5). Hits without a similarity (found by full-text search only) are dropped. `score` and `min_score` keep their meaning. |
 | `tags` | ``string``[] | No |  |
-| `cursor` | `string` | No | Cursor continuation (#1868): the `next_cursor` of a previous page, for the same query, limit and metadata filter. Absent = first page (the response stays the pre-#1868 bare ranked list). When present (or when `metadata` filters), the response is `{results, next_cursor}` with `next_cursor` present while rows remain. Rejected (400) together with `pack`, `at`, `strict` and `explain`. |
-| `metadata` | `object` | No | Metadata equality filter (#1868): a JSON object of key/value pairs; a memory matches when its stored metadata equals every pair (strings as strings, numbers via f64, AND across keys). Documents never match. |
 
 
 ### `RememberRequest`
