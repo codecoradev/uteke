@@ -625,13 +625,14 @@ queries or stores.
 | `vector` | The vector similarity of the query and the memory | up to about `1.0` |
 | `fts5` | Normalised keyword rank (rank 1 is `1.0`) | up to `1.0` |
 
-Boosts are **added** on top and are not capped, so a final score can exceed
-`1.0` (for example `1.1169` for a hybrid result):
+Boosts come on top, so a final score can exceed `1.0`. Salience and recency
+raise a score by a share of itself: with the default weight of `0.1` each adds
+at most 10%, whatever the strategy.
 
-- `salience_boost` = salience score x salience weight. The salience score
-  combines importance, access signal and pinned state.
-- `recency_boost` = recency score x recency weight. A memory created just now
-  has recency score `1.0`; it decays with the memory type's half-life.
+- `salience_boost` = base score x salience score x salience weight. The salience
+  score combines importance, access signal and pinned state.
+- `recency_boost` = base score x recency score x recency weight. A memory created
+  just now has recency score `1.0`; it decays with the memory type's half-life.
 - `jaccard_boost` and `graph_boost` apply only when those signals are enabled.
 
 Both weights are `0.1` by default, in the CLI and in `uteke-serve` alike. The
@@ -640,32 +641,31 @@ configured `[recall]` weights (default `0.15`) are used only when
 them yet (#1355).
 
 The salience score includes an access signal, so scores drift up a little as a
-memory is recalled: in a three-recall test on a fresh store `salience_boost`
-went `0.025`, `0.02676`, `0.02977`. Do not expect the same query to return
-exactly the same scores twice.
+memory is recalled. Do not expect the same query to return exactly the same
+scores twice.
 
-Because fusion's base is so small, the boosts dominate its absolute value, and
-two memories at neighbouring ranks have final scores that differ only in the
-third or fourth decimal. Rounded to three decimals they can look identical even
-though the order is decided. Use `--explain` for the exact breakdown; this is
-the output for the top result of a default (fusion) recall:
+Because fusion's base is so small, two memories at neighbouring ranks have final
+scores that differ only in the third or fourth decimal. Rounded to three decimals
+they can look identical even though the order is decided. Use `--explain` for the
+exact breakdown; an example for the top result of a default (fusion) recall:
 
 ```json
 {
   "strategy": "fusion",
-  "final_score": 0.16899788,
+  "final_score": 0.04949762,
   "base_score": 0.043997884,
   "vector_similarity": 0.76310307,
   "vector_rank": 1,
   "rrf_score": 0.043997884,
   "fusion_vector_contribution": 0.027868852,
   "fusion_hybrid_contribution": 0.016129032,
-  "salience_boost": 0.025,
-  "recency_boost": 0.1
+  "salience_boost": 0.001099947,
+  "recency_boost": 0.0043997884
 }
 ```
 
-Here `0.16899788 = 0.043997884 (rrf_score) + 0.025 (salience) + 0.1 (recency)`.
+Here `0.04949762 = 0.043997884 (rrf_score) + 0.001099947 (salience, 2.5%) +
+0.0043997884 (recency, 10%)`.
 
 What this means for thresholds: `--min` compares against the final score, so a
 value that makes sense for `vector` (similarity scale) removes everything in

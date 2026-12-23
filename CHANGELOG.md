@@ -68,6 +68,13 @@
 
 ### Fixed
 
+- **Age no longer buries the best match in recall (#1878)** - the salience and recency boosts added up to 0.1
+  each to every score, but a `fusion` score is at most about 0.044, so a memory a few weeks old could rank
+  below unrelated newer ones. Each boost is now a share of the score itself: the default weight of 0.1 adds at
+  most 10%. In a small test store the right answer kept rank 1 at 30 days (was 16 of 16) and rank 3 at
+  90 days (was 16). **Scores change:** default `fusion` scores are now at most about 0.053 (was 0.244), so a
+  `--min` or `[recall] min_score` tuned to the old scale needs a lower value. Paged recall (`cursor` or
+  `metadata`) orders memories and documents by score, so documents now rank higher there.
 - **Undoing a `wrong` supersession lifts its tombstone (#1876)** - `uteke contradictions` undo,
   `POST /contradictions/undo` and `uteke_contradictions_undo` restored the memory but left its
   rejected-value tombstone, so writing the same text was still refused. The tombstone is now

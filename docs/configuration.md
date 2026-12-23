@@ -375,7 +375,7 @@ graph_rerank_enabled = true   # master switch; false → graph acts like hybrid
 
 > **Score scale (since 0.17.x, #1223):** under the default fusion strategy a
 > recall score is rank-based (RRF contribution plus salience/recency boosts,
-> typically about 0.0 to 0.2), not a cosine similarity. That is why the default
+> at most about 0.05), not a cosine similarity. That is why the default
 > `min_score` is 0.0 on every surface. Set a threshold (config `min_score`,
 > `--min` or HTTP/MCP `min_score`) only when you know the score scale of the
 > active strategy. For benchmark evaluation pass `--min 0.0` explicitly.

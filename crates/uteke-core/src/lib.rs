@@ -69,6 +69,8 @@ mod privacy_field_tests;
 #[cfg(test)]
 mod privacy_write_tests;
 pub mod private_file;
+#[cfg(test)]
+mod recall_boost_tests;
 mod redaction_flags;
 #[cfg(test)]
 mod search_window_tests;
@@ -2924,7 +2926,7 @@ impl Uteke {
         // Apply the caller's threshold on reported scores — opt-in via
         // --min/--strict (config default is 0.0 since #1228). Caveat: both
         // scales here are RANK-based, not cosine, and their magnitudes
-        // differ — memory fusion scores reach ~0.2 with boosts, document
+        // differ — memory fusion scores reach ~0.05 with boosts, document
         // hybrid sums top out at ~0.033 — so any threshold above ~0.033
         // filters out ALL documents while memories survive. That asymmetry
         // is inherent to rank-based scoring (#1223: don't read these as

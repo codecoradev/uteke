@@ -14,8 +14,13 @@
 //! Per-type exponential decay. Different memory types age at different rates
 //! (Decisions and Preferences are evergreen, Events decay fast).
 //!
-//! Both axes are **additive boosts** capped to never dominate embedding
-//! similarity — they act as tie-breakers between otherwise similar results.
+//! Both axes raise a score by a **share of itself**: with weight 0.1 an axis
+//! adds at most 10%. The strategies score on very different scales (fusion
+//! tops out near 0.044, hybrid at 1.0), so a fixed amount that is a tie-breaker
+//! on one drowns the ranking on the other (#1878).
+//!
+//! The boost still moves results whose scores are close. Neighbouring ranks of
+//! a fused score differ by about 1.6%, so an old memory can drop a few places.
 //!
 //! ## Default behavior (#721)
 //!
@@ -27,8 +32,8 @@ use crate::memory::types::Memory;
 /// Per-query salience/recency boost weights (#352, #721).
 ///
 /// Both weights default to `0.1` (enabled by default). Set to `0.0` to
-/// disable. `salience_weight` and `recency_weight` are applied additively
-/// to the final recall score after embedding similarity is computed.
+/// disable. Each weight is the largest share of its own score an axis can add
+/// to a result (0.1 = up to 10%).
 #[derive(Debug, Clone, Copy)]
 pub struct SalienceRecencyConfig {
     /// Weight for the salience boost (0.0 = off, 0.1 = default).
@@ -155,11 +160,29 @@ pub fn recency_score(memory: &Memory, now: chrono::DateTime<chrono::Utc>) -> f32
     (-age_days / half_life).exp()
 }
 
+/// What each axis adds to `base_score`: `(salience, recency)`, both in score
+/// units and proportional to the base (#1878). `apply_boosts` and the recall
+/// explanation share it, so the explained parts always sum to the score.
+pub(crate) fn boost_deltas(
+    base_score: f32,
+    memory: &Memory,
+    now: chrono::DateTime<chrono::Utc>,
+    config: SalienceRecencyConfig,
+) -> (f32, f32) {
+    // A negative similarity has nothing to boost.
+    let base = base_score.max(0.0);
+    (
+        base * salience_score(memory) * config.salience_weight,
+        base * recency_score(memory, now) * config.recency_weight,
+    )
+}
+
 /// Apply salience + recency boosts to a base score (#352).
 ///
 /// Used by recall_hybrid to fuse the dual-axis signals into the final
-/// score. Returns the new score, clamped to [0.0, ∞) — callers may let
-/// boosted scores exceed 1.0 (ranking is relative).
+/// score: `base * (1 + salience * weight + recency * weight)`. Returns the
+/// new score, clamped to [0.0, ∞) — callers may let boosted scores exceed
+/// 1.0 (ranking is relative).
 pub fn apply_boosts(
     base_score: f32,
     memory: &Memory,
@@ -169,14 +192,8 @@ pub fn apply_boosts(
     if config.is_noop() {
         return base_score;
     }
-    let mut score = base_score;
-    if config.salience_weight > 0.0 {
-        score += salience_score(memory) * config.salience_weight;
-    }
-    if config.recency_weight > 0.0 {
-        score += recency_score(memory, now) * config.recency_weight;
-    }
-    score.max(0.0)
+    let (salience, recency) = boost_deltas(base_score, memory, now, config);
+    (base_score + salience + recency).max(0.0)
 }
 
 #[cfg(test)]
@@ -404,108 +421,63 @@ mod tests {
         assert!((s - 0.8).abs() < 0.01, "expected ~0.8, got {s}");
     }
 
+    // Exact values on base 0.5: `*` turned into `+` or `/`, a dropped base or
+    // a flipped sign each lands elsewhere.
+
+    /// Assert the boosted score of base 0.5 to four decimals.
+    fn assert_boosted(m: &Memory, salience_weight: f32, recency_weight: f32, expected: f32) {
+        let cfg = SalienceRecencyConfig {
+            salience_weight,
+            recency_weight,
+        };
+        let boosted = apply_boosts(0.5, m, chrono::Utc::now(), cfg);
+        assert!(
+            (boosted - expected).abs() < 1e-4,
+            "expected {expected}, got {boosted}"
+        );
+    }
+
     #[test]
     fn apply_boosts_salience_only_exact() {
-        // Kill mutants in apply_boosts salience branch (lines 131-132):
-        //   - replace > with == / >= (line 131)
-        //   - replace += with -= (line 132:15)
-        //   - replace * with + / / (line 132:41)
-        //
-        // With salience_weight=0.1, recency_weight=0.0, base=0.5:
-        //   memory: access=0, importance=0.6, pinned=false → salience=0.3
-        //   original: 0.5 + 0.3 * 0.1 = 0.53
-        //   mutant (* → +): 0.5 + 0.3 + 0.1 = 0.9
-        //   mutant (* → /): 0.5 + 0.3 / 0.1 = 3.5
-        //   mutant (+= → -=): 0.5 - 0.03 = 0.47
-        let m = mem(0, 0.6, false, 0, "fact");
-        let cfg = SalienceRecencyConfig {
-            salience_weight: 0.1,
-            recency_weight: 0.0,
-        };
-        let boosted = apply_boosts(0.5, &m, chrono::Utc::now(), cfg);
-        assert!(
-            (boosted - 0.53).abs() < 0.01,
-            "expected ~0.53, got {boosted}"
-        );
+        // salience = 0.6*0.5 = 0.3, so 0.5 * (1 + 0.3*0.1)
+        assert_boosted(&mem(0, 0.6, false, 0, "fact"), 0.1, 0.0, 0.515);
+        // salience = 0.8*0.5 + (log10(100)/3)*0.3 = 0.6
+        assert_boosted(&mem(100, 0.8, false, 0, "fact"), 0.1, 0.0, 0.53);
     }
 
     #[test]
     fn apply_boosts_recency_only_exact() {
-        // Kill mutants in apply_boosts recency branch (lines 134-135):
-        //   - replace > with == / >= / < (line 134)
-        //   - replace * with + / / (line 135)
-        //
-        // With salience_weight=0.0, recency_weight=0.1, base=0.5:
-        //   memory: fresh (age=0) → recency=1.0
-        //   original: 0.5 + 1.0 * 0.1 = 0.6
-        //   mutant (* → +): 0.5 + 1.0 + 0.1 = 1.6
-        //   mutant (* → /): 0.5 + 1.0 / 0.1 = 10.5
-        let m = mem(0, 0.0, false, 0, "fact");
-        let cfg = SalienceRecencyConfig {
-            salience_weight: 0.0,
-            recency_weight: 0.1,
-        };
-        let now = chrono::Utc::now();
-        let boosted = apply_boosts(0.5, &m, now, cfg);
-        assert!((boosted - 0.6).abs() < 0.02, "expected ~0.6, got {boosted}");
-    }
-
-    #[test]
-    fn apply_boosts_zero_salience_weight_skips_boost() {
-        // Kill mutant: replace > with >= in apply_boosts (line 131:31).
-        // With salience_weight=0.0, recency_weight=0.1:
-        //   original: 0.0 > 0.0 = false → skip salience boost
-        //   mutant:   0.0 >= 0.0 = true → add salience_score * 0.0 = 0 (no-op anyway)
-        // This mutant is actually equivalent (adding * 0.0 = 0), so we verify
-        // the score is unchanged from recency-only path.
-        let m = mem(100, 0.8, false, 0, "fact");
-        let cfg = SalienceRecencyConfig {
-            salience_weight: 0.0,
-            recency_weight: 0.1,
-        };
-        let now = chrono::Utc::now();
-        let boosted = apply_boosts(0.5, &m, now, cfg);
-        // recency for fresh memory ≈ 1.0, so 0.5 + 1.0*0.1 = 0.6
-        assert!((boosted - 0.6).abs() < 0.02, "expected ~0.6, got {boosted}");
-    }
-
-    #[test]
-    fn apply_boosts_zero_recency_weight_skips_boost() {
-        // Kill mutant: replace > with >= in apply_boosts (line 134:30).
-        // Same pattern as above but for recency branch.
-        let m = mem(100, 0.8, false, 0, "fact");
-        let cfg = SalienceRecencyConfig {
-            salience_weight: 0.1,
-            recency_weight: 0.0,
-        };
-        let now = chrono::Utc::now();
-        let boosted = apply_boosts(0.5, &m, now, cfg);
-        // salience = 0.8*0.5 + (log10(100)/3)*0.3 + 0 = 0.4 + 0.2 = 0.6
-        // boosted = 0.5 + 0.6*0.1 = 0.56
-        assert!(
-            (boosted - 0.56).abs() < 0.02,
-            "expected ~0.56, got {boosted}"
-        );
+        // recency = 1.0 when fresh, so 0.5 * (1 + 0.1); salience is ignored.
+        assert_boosted(&mem(0, 0.0, false, 0, "fact"), 0.0, 0.1, 0.55);
+        assert_boosted(&mem(100, 0.8, false, 0, "fact"), 0.0, 0.1, 0.55);
     }
 
     #[test]
     fn apply_boosts_both_axes_exact() {
-        // Verify both salience + recency boosts applied correctly.
-        // With salience_weight=0.1, recency_weight=0.1, base=0.5:
-        //   memory: access=1000(importance_freq=1.0), importance=0.5, pinned=false, age=0
-        //   salience = 0.5*0.5 + 1.0*0.3 + 0 = 0.55
-        //   recency = 1.0 (fresh)
-        //   original: 0.5 + 0.55*0.1 + 1.0*0.1 = 0.655
-        let m = mem(1000, 0.5, false, 0, "fact");
-        let cfg = SalienceRecencyConfig {
-            salience_weight: 0.1,
-            recency_weight: 0.1,
-        };
+        // salience = 0.5*0.5 + 1.0*0.3 = 0.55, recency = 1.0
+        assert_boosted(&mem(1000, 0.5, false, 0, "fact"), 0.1, 0.1, 0.5775);
+    }
+
+    #[test]
+    fn a_boost_is_the_same_share_of_every_score() {
+        // #1878: a fixed amount was a nudge on a hybrid score and several
+        // times the whole score on a fusion one.
+        let m = mem(1000, 1.0, true, 0, "fact");
+        let cfg = SalienceRecencyConfig::default();
         let now = chrono::Utc::now();
-        let boosted = apply_boosts(0.5, &m, now, cfg);
-        assert!(
-            (boosted - 0.655).abs() < 0.02,
-            "expected ~0.655, got {boosted}"
-        );
+        for base in [2.7 / 61.0, 0.5, 1.0] {
+            let gain = apply_boosts(base, &m, now, cfg) / base;
+            assert!((gain - 1.2).abs() < 1e-4, "base {base} gained x{gain}");
+        }
+    }
+
+    #[test]
+    fn a_boost_never_lifts_a_score_of_zero_or_less() {
+        let m = mem(1000, 1.0, true, 0, "fact");
+        let cfg = SalienceRecencyConfig::default();
+        for base in [0.0, -0.2] {
+            assert_eq!(apply_boosts(base, &m, chrono::Utc::now(), cfg), 0.0);
+            assert_eq!(boost_deltas(base, &m, chrono::Utc::now(), cfg), (0.0, 0.0));
+        }
     }
 }
