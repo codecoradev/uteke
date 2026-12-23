@@ -103,6 +103,16 @@ impl crate::Uteke {
         if !restored {
             return Ok(false);
         }
+        // Audit trail (#1877). Best-effort, like other timeline writes.
+        self.store
+            .add_timeline_event_with_provenance(
+                id,
+                crate::timeline::TimelineEventType::Updated,
+                Some(&serde_json::json!({ "restored": true })),
+                Some("system:promote"),
+                None,
+            )
+            .unwrap_or_else(|e| tracing::warn!("restore event failed for {id}: {e}"));
         // Restoring a value says it is not wrong: drop its tombstone (#1597),
         // by its text, so a tombstone recorded by a duplicate goes too.
         if let Some(m) = self.store.get_by_id(id).ok().flatten()

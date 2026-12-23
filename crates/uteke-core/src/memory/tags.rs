@@ -502,23 +502,4 @@ impl super::Store {
         }
         Ok(ids)
     }
-
-    /// Soft-delete (deprecate) every active memory in a namespace (#1181).
-    ///
-    /// Never hard-deletes — deprecated memories stay restorable via
-    /// `promote()`, consistent with the lifecycle philosophy (#929).
-    /// Returns the number of newly deprecated rows.
-    pub fn deprecate_by_namespace(&self, name: &str, reason: &str) -> Result<usize, Error> {
-        let now = chrono::Utc::now().to_rfc3339();
-        let rows = self
-            .conn
-            .execute(
-                "UPDATE memories SET deprecated = 1, valid_until = CASE WHEN deprecated = 0 AND valid_until < ?1 THEN valid_until ELSE ?1 END, deprecate_reason = ?2, \
-                 updated_at = ?1, deprecated_at = ?1 \
-                 WHERE namespace = ?3 AND deprecated = 0",
-                params![now, reason, name],
-            )
-            .map_err(|e| Error::db("deprecate namespace", e))?;
-        Ok(rows)
-    }
 }
