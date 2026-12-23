@@ -213,7 +213,7 @@ The `timeline_events` table (schema v9) records an append-only audit log per mem
 
 ### Salience + Recency (#352)
 
-Dual-axis recall boost applied after the RRF merge:
+Dual-axis recall boost applied after the RRF merge. Each axis raises a score by at most its weight as a share of that score (0.1 = up to 10%), so it has the same effect under every strategy (#1878):
 - **Salience**: higher-scored by type weight (decision > insight > fact > note)
 - **Recency**: exponential decay `exp(-age/τ)` where τ is a per-type time constant
 

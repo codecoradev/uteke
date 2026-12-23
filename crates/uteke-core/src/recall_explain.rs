@@ -410,9 +410,14 @@ impl Uteke {
         // Salience/recency boosts — identical math to
         // apply_salience_recency_boosts, with per-axis delta capture.
         let cfg = self.salience_recency_in_force();
+        let mut boosts: HashMap<String, (f32, f32)> = HashMap::new();
         if !cfg.is_noop() {
             let now = chrono::Utc::now();
             for sr in results.iter_mut() {
+                boosts.insert(
+                    sr.memory.id.clone(),
+                    crate::salience_recency::boost_deltas(sr.score, &sr.memory, now, cfg),
+                );
                 sr.score = crate::salience_recency::apply_boosts(sr.score, &sr.memory, now, cfg);
             }
         }
@@ -426,22 +431,11 @@ impl Uteke {
             results.retain(|r| r.score >= min_score);
         }
 
-        // Assemble explained results; boost deltas computed per axis.
-        let now = chrono::Utc::now();
+        // Assemble explained results.
         let mut out = Vec::with_capacity(results.len());
         for sr in results {
             let sig = signals.remove(&sr.memory.id);
-            let (sal, rec) = if cfg.is_noop() {
-                (None, None)
-            } else {
-                (
-                    Some(crate::salience_recency::salience_score(&sr.memory) * cfg.salience_weight),
-                    Some(
-                        crate::salience_recency::recency_score(&sr.memory, now)
-                            * cfg.recency_weight,
-                    ),
-                )
-            };
+            let (sal, rec) = boosts.remove(&sr.memory.id).unzip();
             let explanation = match sig {
                 Some(s) => RecallExplanation {
                     strategy: strategy_name.to_string(),
@@ -715,7 +709,7 @@ mod explain_tests {
         let expected =
             eb.base_score + eb.salience_boost.unwrap_or(0.0) + eb.recency_boost.unwrap_or(0.0);
         assert!(
-            (eb.final_score - expected).abs() < 1e-4,
+            (eb.final_score - expected).abs() < 1e-6,
             "final must equal base + boosts: {} vs {}",
             eb.final_score,
             expected
@@ -724,8 +718,8 @@ mod explain_tests {
         let rec = eb.recency_boost.expect("recency delta");
         assert!(sal > 0.0, "fresh important memory must gain salience");
         assert!(
-            (rec - 0.1).abs() < 0.02,
-            "brand-new memory must gain ~full 0.1 recency: {rec}"
+            (rec - eb.base_score * 0.1).abs() < 1e-5,
+            "brand-new memory must gain the full 10% of its base: {rec}"
         );
 
         drop(uteke);
