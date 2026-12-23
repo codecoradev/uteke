@@ -153,16 +153,72 @@ impl super::Store {
         Ok(ids)
     }
 
+    /// Deprecate the live memories in `ids_json` (a JSON array) or in
+    /// `namespace`, and record a `deprecated` event for each. Returns the ids
+    /// it deprecated; already deprecated ones are skipped and get no event.
+    ///
+    /// The event is also the only record of the `valid_until` the deprecation
+    /// overwrites (#1877): `valid_until_before` is what a restore brings back,
+    /// `valid_until_set` ties it to the value left in the column. Both go in
+    /// one transaction, and the insert comes first so the write lock is taken
+    /// before anything is read.
+    ///
+    /// Ids are passed as ONE JSON-array parameter and expanded with
+    /// json_each(): no dynamic SQL and no bound-parameter limit.
+    fn deprecate_live(
+        &self,
+        ids_json: Option<&str>,
+        namespace: Option<&str>,
+        reason: Option<&str>,
+    ) -> Result<Vec<String>, Error> {
+        let now = chrono::Utc::now().to_rfc3339();
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| Error::db("begin transaction", e))?;
+        tx.execute(
+            "INSERT INTO timeline_events (memory_id, event_type, event_data, created_at)
+             SELECT id, ?5, json_object('reason', ?2, 'valid_until_before', valid_until, \
+                 'valid_until_set', CASE WHEN valid_until < ?1 THEN valid_until ELSE ?1 END), ?1
+             FROM memories
+             WHERE (id IN (SELECT value FROM json_each(?3)) OR namespace = ?4) AND deprecated = 0",
+            params![
+                now,
+                reason,
+                ids_json,
+                namespace,
+                TimelineEventType::Deprecated.as_str()
+            ],
+        )
+        .map_err(|e| Error::db("record deprecated event", e))?;
+        let deprecated: Vec<String> = {
+            let mut stmt = tx
+                .prepare(
+                    "UPDATE memories SET deprecated = 1, \
+                     valid_until = CASE WHEN valid_until < ?1 THEN valid_until ELSE ?1 END, \
+                     deprecate_reason = ?2, updated_at = ?1, deprecated_at = ?1 \
+                     WHERE (id IN (SELECT value FROM json_each(?3)) OR namespace = ?4) AND deprecated = 0 \
+                     RETURNING id",
+                )
+                .map_err(|e| Error::db("database operation", e))?;
+            let rows = stmt
+                .query_map(params![now, reason, ids_json, namespace], |row| row.get(0))
+                .map_err(|e| Error::db("database operation", e))?;
+            rows.collect::<Result<_, _>>()
+                .map_err(|e| Error::db("database operation", e))?
+        };
+        tx.commit()
+            .map_err(|e| Error::db("commit transaction", e))?;
+        Ok(deprecated)
+    }
+
     /// Deprecate a memory by ID. Sets deprecated=1 and valid_until=now; a live
     /// memory whose caller-set valid_until is already earlier keeps it (#1598).
+    /// An already deprecated memory is left as it is.
     pub fn deprecate(&self, id: &str) -> Result<(), Error> {
-        let now = chrono::Utc::now().to_rfc3339();
-        self.conn
-            .execute(
-                "UPDATE memories SET deprecated = 1, valid_until = CASE WHEN deprecated = 0 AND valid_until < ?1 THEN valid_until ELSE ?1 END, updated_at = ?1, deprecated_at = ?1 WHERE id = ?2",
-                params![now, id],
-            )
-            .map_err(|e| Error::db("database operation", e))?;
+        let ids_json =
+            serde_json::to_string(&[id]).map_err(|e| Error::db("database operation", e))?;
+        self.deprecate_live(Some(&ids_json), None, None)?;
         Ok(())
     }
 
@@ -172,15 +228,12 @@ impl super::Store {
     /// is kept, #1598), deprecate_reason=reason.
     /// The reason is stored for audit trail and pending-review display.
     pub fn deprecate_with_reason(&self, id: &str, reason: &str) -> Result<(), Error> {
-        let now = chrono::Utc::now().to_rfc3339();
-        let rows = self
-            .conn
-            .execute(
-                "UPDATE memories SET deprecated = 1, valid_until = CASE WHEN deprecated = 0 AND valid_until < ?1 THEN valid_until ELSE ?1 END, deprecate_reason = ?2, updated_at = ?1, deprecated_at = ?1 WHERE id = ?3 AND deprecated = 0",
-                params![now, reason, id],
-            )
-            .map_err(|e| Error::db("database operation", e))?;
-        if rows == 0 {
+        let ids_json =
+            serde_json::to_string(&[id]).map_err(|e| Error::db("database operation", e))?;
+        if self
+            .deprecate_live(Some(&ids_json), None, Some(reason))?
+            .is_empty()
+        {
             // Check if the memory exists at all (already deprecated or not found)
             let exists: bool = self
                 .conn
@@ -193,17 +246,7 @@ impl super::Store {
                     "Memory with id='{id}' not found in store. Nothing was deprecated."
                 )));
             }
-            // Already deprecated: idempotent success — no duplicate event.
-            return Ok(());
-        }
-        // Timeline audit trail (owner decision 2026-09-18): the deprecate path
-        // is the fleet's dominant delete traffic and was previously unwired.
-        // Best-effort, never fails the deprecation.
-        let event_data = serde_json::json!({ "reason": reason });
-        if let Err(e) =
-            self.add_timeline_event(id, TimelineEventType::Deprecated, Some(&event_data))
-        {
-            tracing::warn!("deprecated timeline event failed for {id}: {e}");
+            // Already deprecated: idempotent success.
         }
         Ok(())
     }
@@ -215,60 +258,49 @@ impl super::Store {
         if ids.is_empty() {
             return Ok(0);
         }
-        let now = chrono::Utc::now().to_rfc3339();
-        // Ids are passed as ONE JSON-array parameter and expanded with
-        // json_each(): no dynamic SQL and no bound-parameter limit.
         let ids_json =
             serde_json::to_string(ids).map_err(|e| Error::db("database operation", e))?;
-        // Each memory this call deprecates gets a `deprecated` event with the
-        // reason (#1595: aging and bulk forget left no history). The events
-        // go in the same transaction as the flag, so a deprecation without
-        // its event never lands. Already-deprecated ids are skipped and get
-        // no duplicate event, as in `deprecate_with_reason`.
-        let tx = self
-            .conn
-            .unchecked_transaction()
-            .map_err(|e| Error::db("begin transaction", e))?;
-        let deprecated: Vec<String> = {
-            let mut stmt = tx
-                .prepare(
-                    "UPDATE memories SET deprecated = 1, valid_until = CASE WHEN deprecated = 0 AND valid_until < ?1 THEN valid_until ELSE ?1 END, deprecate_reason = ?2, \
-                     updated_at = ?1, deprecated_at = ?1 \
-                     WHERE id IN (SELECT value FROM json_each(?3)) AND deprecated = 0 \
-                     RETURNING id",
-                )
-                .map_err(|e| Error::db("database operation", e))?;
-            let rows = stmt
-                .query_map(params![now, reason, ids_json], |row| row.get(0))
-                .map_err(|e| Error::db("database operation", e))?;
-            rows.collect::<Result<_, _>>()
-                .map_err(|e| Error::db("database operation", e))?
-        };
-        let event_data = serde_json::json!({ "reason": reason }).to_string();
-        for id in &deprecated {
-            tx.execute(
-                "INSERT INTO timeline_events (memory_id, event_type, event_data, created_at)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![id, TimelineEventType::Deprecated.as_str(), event_data, now],
-            )
-            .map_err(|e| Error::db("record deprecated event", e))?;
-        }
-        tx.commit()
-            .map_err(|e| Error::db("commit transaction", e))?;
-        Ok(deprecated.len())
+        Ok(self
+            .deprecate_live(Some(&ids_json), None, Some(reason))?
+            .len())
+    }
+
+    /// Soft-delete (deprecate) every active memory in a namespace (#1181).
+    ///
+    /// Never hard-deletes — deprecated memories stay restorable via
+    /// `promote()`, consistent with the lifecycle philosophy (#929).
+    /// Returns the number of newly deprecated rows.
+    pub fn deprecate_by_namespace(&self, name: &str, reason: &str) -> Result<usize, Error> {
+        Ok(self.deprecate_live(None, Some(name), Some(reason))?.len())
     }
 
     /// Restore a deprecated memory to active state (#929).
     ///
-    /// Clears deprecated flag, valid_until, and deprecate_reason.
+    /// Clears the deprecated flag and deprecate_reason, and puts back the
+    /// `valid_until` the deprecation recorded (#1877). The record is the
+    /// `deprecated` or `superseded` event whose `valid_until_set` is the value
+    /// now in the column. Without one (a memory deprecated by an earlier
+    /// release, or imported as deprecated) `valid_until` is cleared.
     /// Returns false if the memory was not deprecated or doesn't exist.
     pub fn undeprecate(&self, id: &str) -> Result<bool, Error> {
         let now = chrono::Utc::now().to_rfc3339();
         let rows = self
             .conn
             .execute(
-                "UPDATE memories SET deprecated = 0, valid_until = NULL, deprecate_reason = NULL, deprecated_at = NULL, updated_at = ?1 WHERE id = ?2 AND deprecated = 1",
-                params![now, id],
+                "UPDATE memories SET deprecated = 0, deprecate_reason = NULL, deprecated_at = NULL, updated_at = ?1, \
+                 valid_until = (SELECT json_extract(e.event_data, '$.valid_until_before') \
+                     FROM timeline_events e \
+                     WHERE e.memory_id = memories.id AND e.event_type IN (?3, ?4) \
+                     AND CASE WHEN json_valid(e.event_data) \
+                         THEN json_extract(e.event_data, '$.valid_until_set') END = memories.valid_until \
+                     ORDER BY e.id DESC LIMIT 1) \
+                 WHERE id = ?2 AND deprecated = 1",
+                params![
+                    now,
+                    id,
+                    TimelineEventType::Deprecated.as_str(),
+                    TimelineEventType::Superseded.as_str()
+                ],
             )
             .map_err(|e| Error::db("database operation", e))?;
         Ok(rows > 0)

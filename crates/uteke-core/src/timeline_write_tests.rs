@@ -161,14 +161,19 @@ fn a_bulk_deprecation_records_one_event_per_memory_it_deprecates() {
 
     let a_events = events_of(&u, &a, "deprecated");
     assert_eq!(a_events.len(), 1);
+    let a_end = u.get_by_id(&a).unwrap().unwrap().valid_until.unwrap();
     assert_eq!(
         data(&a_events[0]),
-        serde_json::json!({"reason": "auto-aging: test"})
+        serde_json::json!({
+            "reason": "auto-aging: test",
+            "valid_until_before": null,
+            "valid_until_set": a_end.to_rfc3339(),
+        })
     );
     // No duplicate for the memory that was already deprecated.
     let b_events = events_of(&u, &b, "deprecated");
     assert_eq!(b_events.len(), 1);
-    assert_eq!(data(&b_events[0]), serde_json::json!({"reason": "earlier"}));
+    assert_eq!(data(&b_events[0])["reason"], serde_json::json!("earlier"));
 }
 
 #[test]
@@ -277,4 +282,152 @@ fn a_prune_keeps_the_history_of_the_memories_it_deletes() {
     for kind in ["created", "updated", "deprecated"] {
         assert!(kinds.iter().any(|k| k == kind), "{kinds:?}");
     }
+}
+
+// ── Restoring keeps the caller's valid_until (#1877) ────────────────────
+
+fn at(s: &str) -> chrono::DateTime<chrono::Utc> {
+    s.parse().unwrap()
+}
+
+/// A memory with the given validity end, if any.
+fn memory_until(u: &Uteke, content: &str, until: Option<&str>) -> String {
+    let id = u.remember(content, &[], None, None).unwrap();
+    if let Some(s) = until {
+        set_until(u, &id, s);
+    }
+    id
+}
+
+fn set_until(u: &Uteke, id: &str, until: &str) {
+    let validity = crate::memory::types::Validity {
+        from: Some(at("2020-01-01T00:00:00Z")),
+        until: Some(at(until)),
+    };
+    assert!(u.set_validity(id, &validity).unwrap());
+}
+
+fn until_of(u: &Uteke, id: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    u.get_by_id(id).unwrap().unwrap().valid_until
+}
+
+/// Every way a memory gets deprecated.
+const DEPRECATIONS: &[&str] = &[
+    "supersede",
+    "soft_forget",
+    "by_ids",
+    "by_tag",
+    "namespace",
+    "store",
+];
+
+fn deprecate_by(u: &Uteke, how: &str, id: &str) {
+    match how {
+        "supersede" => {
+            let new = u.remember("the replacement", &[], None, None).unwrap();
+            u.supersede(id, &new, None).unwrap();
+        }
+        "soft_forget" => u.soft_forget(id, "outdated").unwrap(),
+        "by_ids" => {
+            let ids = [id.to_string()];
+            assert_eq!(u.store.deprecate_by_ids(&ids, "aging").unwrap(), 1);
+        }
+        "by_tag" => {
+            let tags = vec!["bulk".to_string()];
+            u.update_memory(id, None, Some(&tags), None, None, None, None)
+                .unwrap();
+            assert_eq!(u.bulk_forget_by_tag("bulk", None).unwrap().deleted, 1);
+        }
+        "namespace" => {
+            assert!(u.move_memory(id, "doomed").unwrap());
+            u.delete_namespace("doomed", "deprecate", None).unwrap();
+        }
+        "store" => u.store.deprecate(id).unwrap(),
+        other => panic!("unknown path {other}"),
+    }
+    assert!(u.get_by_id(id).unwrap().unwrap().deprecated, "{how}");
+}
+
+#[test]
+fn restoring_brings_back_the_callers_valid_until() {
+    // A future end is overwritten by the deprecation, a past one is kept by
+    // it; both must survive the restore, and no end stays no end.
+    for until in [
+        Some("2099-06-01T00:00:00Z"),
+        Some("2021-06-01T00:00:00Z"),
+        None,
+    ] {
+        for how in DEPRECATIONS {
+            let u = open_keyword();
+            let id = memory_until(&u, "the lease holds", until);
+            deprecate_by(&u, how, &id);
+            assert!(u.promote(&id).unwrap());
+            assert_eq!(until_of(&u, &id), until.map(at), "promote after {how}");
+        }
+        let u = open_keyword();
+        let id = memory_until(&u, "the lease holds", until);
+        deprecate_by(&u, "supersede", &id);
+        assert!(u.undo_supersession(&id).unwrap().is_some());
+        assert_eq!(until_of(&u, &id), until.map(at), "undo of a supersession");
+    }
+}
+
+#[test]
+fn superseding_a_deprecated_memory_again_keeps_the_original_valid_until() {
+    let u = open_keyword();
+    let id = memory_until(&u, "the lease holds", Some("2099-06-01T00:00:00Z"));
+    deprecate_by(&u, "soft_forget", &id);
+    deprecate_by(&u, "supersede", &id);
+    deprecate_by(&u, "supersede", &id);
+    assert!(u.undo_supersession(&id).unwrap().is_some());
+    assert_eq!(until_of(&u, &id), Some(at("2099-06-01T00:00:00Z")));
+}
+
+#[test]
+fn a_restore_reads_the_latest_deprecation_not_an_earlier_one() {
+    let u = open_keyword();
+    let id = memory_until(&u, "the lease holds", Some("2099-06-01T00:00:00Z"));
+    deprecate_by(&u, "soft_forget", &id);
+    assert!(u.promote(&id).unwrap());
+    set_until(&u, &id, "2098-01-01T00:00:00Z");
+    deprecate_by(&u, "by_ids", &id);
+    assert!(u.promote(&id).unwrap());
+    assert_eq!(until_of(&u, &id), Some(at("2098-01-01T00:00:00Z")));
+}
+
+/// A row deprecated before #1877 has no record of its end: the restore leaves
+/// none, not the deprecation time.
+#[test]
+fn a_deprecation_without_a_record_is_restored_with_no_valid_until() {
+    let u = open_keyword();
+    let id = memory_until(&u, "the lease holds", None);
+    u.store
+        .conn
+        .execute(
+            "UPDATE memories SET deprecated = 1, valid_until = '2026-01-01T00:00:00+00:00', \
+             deprecated_at = '2026-01-01T00:00:00+00:00' WHERE id = ?1",
+            rusqlite::params![id],
+        )
+        .unwrap();
+    assert!(u.promote(&id).unwrap());
+    assert_eq!(until_of(&u, &id), None);
+}
+
+#[test]
+fn promote_adds_one_timeline_event() {
+    let u = open_keyword();
+    let id = memory_until(&u, "the lease holds", None);
+    deprecate_by(&u, "soft_forget", &id);
+    let before = u.timeline(&id, 0).unwrap().len();
+
+    assert!(u.promote(&id).unwrap());
+    let events = u.timeline(&id, 0).unwrap();
+    assert_eq!(events.len(), before + 1, "{events:?}");
+    assert_eq!(events[0].event_type, "updated");
+    assert_eq!(data(&events[0]), serde_json::json!({"restored": true}));
+    assert_eq!(events[0].actor.as_deref(), Some("system:promote"));
+
+    // Nothing to restore, nothing recorded.
+    assert!(!u.promote(&id).unwrap());
+    assert_eq!(u.timeline(&id, 0).unwrap().len(), before + 1);
 }

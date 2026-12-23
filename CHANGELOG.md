@@ -72,6 +72,13 @@
   `POST /contradictions/undo` and `uteke_contradictions_undo` restored the memory but left its
   rejected-value tombstone, so writing the same text was still refused. The tombstone is now
   removed in the same transaction as the restore, as `promote` does.
+- **Restoring a memory keeps its `valid_until` (#1877)** - undoing a supersession or `promote` cleared
+  `valid_until`, so a memory with an end came back valid forever. A deprecation now records the value
+  it overwrites in its timeline event (`valid_until_before`, `valid_until_set`) and the restore puts
+  it back; no schema change. Memories deprecated before this release have no record and are still
+  restored without an end. `promote` now writes an `updated` timeline event (`{"restored": true}`),
+  and deprecating a whole namespace (`--strategy deprecate`, namespace migrate with drop) now writes a
+  `deprecated` event per memory.
 - `uteke connect <agent> --cloud` examples and its error message named `https://uteke.app`, which
   makes every hooked command call `https://uteke.app/<route>` and get a 404. The value is the API
   base, `https://uteke.app/api/v2` for Uteke Cloud; the help text, the error message and the cloud

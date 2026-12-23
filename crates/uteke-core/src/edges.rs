@@ -2041,11 +2041,37 @@ impl crate::Uteke {
                 params![new.id, old.id, EDGE_SUPERSEDES, now],
             )
             .map_err(|e| Error::db("insert supersedes edge", e))?;
+            // The valid_until this deprecation overwrites goes into the
+            // `superseded` event, where a restore reads it (#1877). None when
+            // the memory is already deprecated: the column is not touched.
+            let before: Option<Option<String>> = tx
+                .query_row(
+                    "SELECT valid_until FROM memories WHERE id = ?1 AND deprecated = 0",
+                    params![old.id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| Error::db("read superseded memory", e))?;
             tx.execute(
                 "UPDATE memories SET deprecated = 1, valid_until = CASE WHEN deprecated = 0 AND valid_until < ?1 THEN valid_until ELSE ?1 END, deprecate_reason = ?2, updated_at = ?1, deprecated_at = ?1 WHERE id = ?3 AND deprecated = 0",
                 params![now, reason_text, old.id],
             )
             .map_err(|e| Error::db("deprecate superseded memory", e))?;
+            let mut event = serde_json::json!({
+                "superseded_by": new.id,
+                "reason": reason_text,
+            });
+            if let Some(before) = before {
+                let set: Option<String> = tx
+                    .query_row(
+                        "SELECT valid_until FROM memories WHERE id = ?1",
+                        params![old.id],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| Error::db("read superseded memory", e))?;
+                event["valid_until_before"] = serde_json::json!(before);
+                event["valid_until_set"] = serde_json::json!(set);
+            }
             // Re-supersession of an already-deprecated memory: refresh the
             // reason/timestamp so the resolution ledger reflects the CURRENT
             // winner (stale "superseded by <old winner>" text would make the
@@ -2061,29 +2087,25 @@ impl crate::Uteke {
             if let Some(r) = reason.filter(|r| crate::tombstone::is_wrong_reason(r)) {
                 crate::tombstone::record(&tx, &old, r, &self.privacy_config)?;
             }
-            tx.commit()
-                .map_err(|e| Error::db("commit supersede tx", e))?;
-        }
-
-        // Provenance chain (#1172 Fase 2): record the resolution as
-        // provenance-bearing events on BOTH sides — the retired memory gets
-        // `superseded` (why it lost), the winner gets `updated` pointing
-        // back (what it replaced). Best-effort, like all timeline writes.
-        self.store
-            .add_timeline_event_with_provenance(
+            // Provenance chain (#1172 Fase 2): why the memory lost. Written in
+            // the transaction (`self.store` is the connection `tx` is on), since
+            // it records the overwritten valid_until.
+            self.store.add_timeline_event_with_provenance(
                 &old.id,
                 crate::timeline::TimelineEventType::Superseded,
-                Some(&serde_json::json!({
-                    "superseded_by": new.id,
-                    "reason": reason_text,
-                })),
+                Some(&event),
                 Some("system:supersede"),
                 Some(&serde_json::json!([
                     {"memory": new.id, "relation": "supersedes_this"},
                     {"memory": old.id, "relation": "subject"},
                 ])),
-            )
-            .unwrap_or_else(|e| tracing::warn!("superseded event failed for {}: {e}", old.id));
+            )?;
+            tx.commit()
+                .map_err(|e| Error::db("commit supersede tx", e))?;
+        }
+
+        // The winner gets `updated` pointing back (what it replaced).
+        // Best-effort, like other timeline writes.
         self.store
             .add_timeline_event_with_provenance(
                 &new.id,
@@ -2151,7 +2173,6 @@ impl crate::Uteke {
             None => return Ok(None),
         };
 
-        let now = chrono::Utc::now().to_rfc3339();
         let conn = self.graph_store();
         // Restore AND edge-pair removal in ONE transaction — a failure in any
         // write rolls the whole undo back. Committing the restore first would
@@ -2162,15 +2183,11 @@ impl crate::Uteke {
             let tx = conn
                 .unchecked_transaction()
                 .map_err(|e| Error::db("begin undo_supersession tx", e))?;
-            let restored = tx
-                .execute(
-                    "UPDATE memories SET deprecated = 0, valid_until = NULL, deprecate_reason = NULL, deprecated_at = NULL, updated_at = ?1 WHERE id = ?2 AND deprecated = 1",
-                    params![now, memory_id],
-                )
-                .map_err(|e| Error::db("restore superseded memory", e))?;
+            // Same connection as `tx`, so the restore is part of it.
+            let restored = self.store.undeprecate(memory_id)?;
             // As in promote(): a restored value is not wrong, drop its
             // tombstone by its text (#1876), in the same transaction.
-            if restored > 0 {
+            if restored {
                 let content: String = tx
                     .query_row(
                         "SELECT content FROM memories WHERE id = ?1",
