@@ -48,6 +48,13 @@ pub enum RecallOutput {
         results: Vec<SearchResult>,
         min_score: f32,
     },
+    /// A paged recall (#1868): one page of the deterministic ordering, with
+    /// the cursor of the NEXT page (`None` at the end of the result set).
+    /// `results` are unified rows.
+    Paged {
+        results: Vec<UnifiedSearchResult>,
+        next_cursor: Option<String>,
+    },
 }
 
 fn bad(msg: &str) -> Error {
@@ -77,6 +84,7 @@ impl Uteke {
             RecallOutput::Packed(pack) => self.attach_rooms_unified(&mut pack.selected)?,
             RecallOutput::Unified(results) => self.attach_rooms_unified(results)?,
             RecallOutput::Memories { results, .. } => self.attach_rooms(results)?,
+            RecallOutput::Paged { results, .. } => self.attach_rooms_unified(results)?,
         }
         Ok(output)
     }
@@ -112,6 +120,13 @@ impl Uteke {
         req: &RecallRequest,
         defaults: RecallDefaults<'_>,
     ) -> Result<RecallOutput, Error> {
+        // Cursor continuation + metadata filter (#1868, cloud PR #933): a
+        // separate page-cutting path so the default path keeps its order and
+        // response byte-for-byte. Guards first, so a conflicting request is
+        // a 400 before anything runs.
+        if req.is_paged() {
+            return self.run_recall_paged(req, defaults);
+        }
         let limit = req.limit;
         let tag_vec = req.tag_filter();
         let tags_filter = tag_vec.as_deref();
@@ -340,6 +355,106 @@ impl Uteke {
             });
         }
         Ok(RecallOutput::Memories { results, min_score })
+    }
+
+    /// Cursor continuation + metadata filter (#1868, cloud PR #933 port).
+    ///
+    /// One deterministic ordering per logical query — `score` DESC,
+    /// `created_at` ASC, `id` ASC — seeded by a sha256 over query, limit and
+    /// the metadata filter, cut into pages by an opaque cursor carrying the
+    /// absolute offset. Conflicts (explain, pack, time travel) are rejected
+    /// before anything runs; a bad or foreign cursor is a
+    /// [`Error::Validation`] (HTTP 400), never a 500.
+    fn run_recall_paged(
+        &self,
+        req: &RecallRequest,
+        defaults: RecallDefaults<'_>,
+    ) -> Result<RecallOutput, Error> {
+        use crate::recall_paging::{
+            cursor_seed, decode_cursor, encode_cursor, metadata_matches, sort_unified,
+        };
+
+        // Conflicts, in the order the surfaces report them.
+        if req.explain {
+            return Err(bad("explain cannot be combined with cursor/metadata"));
+        }
+        if req.pack {
+            return Err(bad("pack cannot be combined with cursor/metadata"));
+        }
+        if req.at.is_some() {
+            return Err(bad(
+                "at (time travel) cannot be combined with cursor/metadata",
+            ));
+        }
+        if req.strict {
+            return Err(bad("strict cannot be combined with cursor/metadata"));
+        }
+        if req.related_depth.is_some() || req.where_eq.is_some() {
+            return Err(bad("related/where cannot be combined with cursor/metadata"));
+        }
+
+        let seed = cursor_seed(&req.query, req.limit, req.metadata_filter());
+        let offset = match &req.cursor {
+            // First page (cursor absent, metadata alone): page 0.
+            None => 0,
+            Some(token) if token.is_empty() => 0,
+            Some(token) => decode_cursor(token, &seed)?.offset,
+        };
+
+        let limit = req.limit;
+        let metadata = req.metadata_filter();
+        let min_score = req.resolve_min_score(defaults.min_score, defaults.min_score_strict);
+        let strategy = req
+            .strategy(defaults.default_strategy)
+            .map_err(|e| Error::Validation(e.to_string()))?;
+        // A whole page beyond the seed's `limit` semantics: the ordering is
+        // over the full candidate set, so fetch the page slice window. The
+        // metadata filter narrows the set, so the fetch window widens to
+        // cover rows the filter may drop before the page.
+        let page_end = offset.saturating_add(limit);
+        let fetch_limit = match metadata {
+            None => page_end,
+            Some(_) => page_end.saturating_mul(3).max(page_end + 10),
+        }
+        .min(crate::recall_filter::MAX_WINDOW);
+        let search_type = req
+            .search_type()
+            .map_err(|e| Error::Validation(e.to_string()))?;
+        let tag_vec = req.tag_filter();
+        let results = self.recall_unified(
+            &req.query,
+            fetch_limit,
+            tag_vec.as_deref(),
+            req.namespace.as_deref(),
+            min_score,
+            search_type,
+            req.entity.as_deref(),
+            req.category.as_deref(),
+            req.enrich,
+            strategy,
+        )?;
+        let mut results = results;
+        sort_unified(&mut results);
+        if let Some(f) = metadata {
+            results.retain(|r| {
+                // Documents carry no memory metadata; a memory may.
+                r.result_type != crate::memory::types::SearchResultType::Memory
+                    || metadata_matches(r.metadata.as_ref().unwrap_or(&serde_json::Value::Null), f)
+            });
+        }
+        // The offset indexes the FILTERED, deterministically ordered set.
+        let total = results.len();
+        let page = results
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .collect::<Vec<_>>();
+        let next_cursor =
+            (offset + page.len() < total).then(|| encode_cursor(offset + page.len(), &seed));
+        Ok(RecallOutput::Paged {
+            results: page,
+            next_cursor,
+        })
     }
 }
 

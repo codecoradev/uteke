@@ -68,6 +68,12 @@ pub struct RecallInput {
     /// `vector` | `fts5` | `hybrid` | `graph` | `fusion`.
     pub strategy: Option<String>,
     pub explain: bool,
+    /// Opaque continuation token of a previous page (#1868). `None` = first
+    /// page, the response is exactly the pre-#1868 one.
+    pub cursor: Option<String>,
+    /// Top-level AND-combined equality filter on the stored metadata map
+    /// (#1868). `None` = no filter. An object; an empty object is no filter.
+    pub metadata: Option<serde_json::Value>,
 }
 
 impl RecallInput {
@@ -167,6 +173,12 @@ pub struct RecallRequest {
     pub category: Option<String>,
     pub min_score: Option<f32>,
     pub strict: bool,
+    /// Opaque continuation token of a previous page (#1868). `None` = first
+    /// page, the response is exactly the pre-#1868 one.
+    pub cursor: Option<String>,
+    /// Top-level AND-combined equality filter on the stored metadata map
+    /// (#1868). `None` = no filter. An object; an empty object is no filter.
+    pub metadata: Option<serde_json::Value>,
     /// `None` = no provenance filter (#1651).
     pub min_trust: Option<TrustTier>,
     pub at: Option<DateTime<Utc>>,
@@ -226,6 +238,17 @@ impl RecallRequest {
         }
         let limit = input.limit.unwrap_or(RECALL_DEFAULT_LIMIT);
         let limit = limit.min(RECALL_HTTP_MAX_LIMIT);
+        // #1868: `metadata` must be a JSON object when present; `cursor`
+        // conflicts with the modes that cannot page are validated where the
+        // decision tree runs.
+        if let Some(m) = &input.metadata {
+            if !m.is_object() {
+                return Err(RecallRequestError(
+                    "Invalid metadata: expected a JSON object of key/value equality filters"
+                        .to_string(),
+                ));
+            }
+        }
 
         let tags = match input.tags {
             Some(t) if t.is_empty() => None,
@@ -261,6 +284,8 @@ impl RecallRequest {
             budget_chars: input.budget_chars,
             exclude_ids: input.exclude_ids,
             explain: input.explain,
+            cursor: input.cursor,
+            metadata: input.metadata,
             salience: None,
             recency: None,
             related_depth: None,
@@ -380,6 +405,21 @@ impl RecallRequest {
         self.tags
             .as_ref()
             .map(|t| t.iter().map(String::as_str).collect())
+    }
+
+    /// The effective `metadata` filter (`None` when absent or an empty
+    /// object, both of which mean "no filter", #1868).
+    pub fn metadata_filter(&self) -> Option<&serde_json::Value> {
+        match &self.metadata {
+            Some(m) if !m.as_object().is_some_and(|o| o.is_empty()) => Some(m),
+            _ => None,
+        }
+    }
+
+    /// Whether this request pages (carries a `cursor` or a `metadata`
+    /// filter, #1868).
+    pub fn is_paged(&self) -> bool {
+        self.cursor.is_some() || self.metadata_filter().is_some()
     }
 }
 

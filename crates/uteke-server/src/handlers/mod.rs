@@ -47,6 +47,8 @@ mod namespaces;
 #[cfg(test)]
 mod privacy_tests;
 #[cfg(test)]
+mod recall_paging_tests;
+#[cfg(test)]
 mod recall_similarity_tests;
 #[cfg(test)]
 mod room_link_tests;

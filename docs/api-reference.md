@@ -863,6 +863,8 @@ Request for memory feedback / trust scoring (#718).
 | `strategy` | any | No | Recall strategy: "fusion" (default since 0.16.0), "vector", "fts5", "hybrid", or "graph" (#900, #1034, #1123). When absent, the server falls back to `[recall] default_strategy` from uteke.toml, then to "fusion" — matching the CLI default. Invalid values return HTTP 400. |
 | `strict` | `boolean` | No | Confident matches only (#1650): keep a hit when its `similarity` (the vector-leg cosine) reaches `[recall] min_score_strict` (default 0.5). Hits without a similarity (found by full-text search only) are dropped. `score` and `min_score` keep their meaning. |
 | `tags` | ``string``[] | No |  |
+| `cursor` | `string` | No | Cursor continuation (#1868): the `next_cursor` of a previous page, for the same query, limit and metadata filter. Absent = first page (the response stays the pre-#1868 bare ranked list). When present (or when `metadata` filters), the response is `{results, next_cursor}` with `next_cursor` present while rows remain. Rejected (400) together with `pack`, `at`, `strict` and `explain`. |
+| `metadata` | `object` | No | Metadata equality filter (#1868): a JSON object of key/value pairs; a memory matches when its stored metadata equals every pair (strings as strings, numbers via f64, AND across keys). Documents never match. |
 
 
 ### `RememberRequest`

@@ -261,6 +261,46 @@ pub(crate) fn render(cli: &Cli, args: &RecallArgs<'_>, output: RecallOutput, min
                 output::print_unified_human(&results);
             }
         }
+        RecallOutput::Paged {
+            results,
+            next_cursor,
+        } => {
+            // #1868: same rendering as Unified, plus the next page cursor.
+            // JSON becomes an object so the cursor rides along; an empty page
+            // still prints the JSON object (with an empty array) because the
+            // cursor is the payload the consumer came for.
+            if args.context {
+                let rows: Vec<ContextRow<'_>> = results
+                    .iter()
+                    .map(|r| ContextRow {
+                        score: r.score,
+                        content: &r.content,
+                        tags: &r.tags,
+                        pinned: r.pinned == Some(true),
+                        importance: r.importance.unwrap_or(0.0),
+                        doc_title: r.doc_title.as_deref(),
+                    })
+                    .collect();
+                println!("{}", format_context(args.query, &rows));
+            } else if cli.json {
+                output::print_json(&serde_json::json!({
+                    "results": results,
+                    "next_cursor": next_cursor,
+                }));
+            } else if results.is_empty() {
+                println!("No matching results found.");
+            } else {
+                output::print_unified_human(&results);
+            }
+            if let Some(cursor) = &next_cursor {
+                if !cli.json && !args.context {
+                    println!(
+                        "\nMore pages available. Next cursor (JSON output): {}",
+                        cursor
+                    );
+                }
+            }
+        }
         RecallOutput::Memories { mut results, .. } => {
             if results.is_empty() {
                 if cli.json {

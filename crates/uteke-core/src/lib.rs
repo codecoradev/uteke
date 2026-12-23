@@ -106,6 +106,7 @@ mod recall_cache;
 pub mod recall_exec;
 pub mod recall_explain;
 mod recall_filter;
+pub mod recall_paging;
 mod recall_request;
 pub mod recall_settings;
 pub mod remember_exec;

@@ -494,6 +494,8 @@ fn tool_recall() -> Value {
                 "pack": { "type": "boolean", "description": "Return a budgeted context pack (#1281): {selected, skipped, budget_used, budget_chars} instead of a bare list. Deterministic, LLM-free, rank-order preserving. Pair with budget_chars and exclude_ids.", "default": false },
                 "budget_chars": { "type": "integer", "description": "Character budget for pack mode (default 4000).", "default": 4000 },
                 "exclude_ids": { "type": "array", "items": { "type": "string" }, "description": "Memory IDs already injected this turn; excluded from the pack and reported as skipped[reason=excluded]." },
+                "cursor": { "type": "string", "description": "Cursor continuation (#1868): the `next_cursor` of a previous page, for the same query, limit and metadata filter. Absent = first page. Not combinable with explain, pack, at or strict." },
+                "metadata": { "type": "object", "description": "Metadata equality filter (#1868): key/value pairs a memory's stored metadata must all match (strings as strings, numbers via f64). The response then carries `next_cursor` while rows remain.", "additionalProperties": { "type": ["string", "number", "boolean", "null"] } },
                 "full_ids": { "type": "boolean", "description": "Print full UUIDs instead of the 8-char prefix. Use when prefixes are ambiguous (ids are UUIDv7: memories written within ~65s share a prefix, #1357).", "default": false }
             },
             "required": ["query"]
@@ -1608,6 +1610,10 @@ pub fn decode_recall_args(args: &Value) -> Result<uteke_core::RecallRequest, Str
             .unwrap_or_default(),
         strategy: args["strategy"].as_str().map(str::to_string),
         explain: args["explain"].as_bool().unwrap_or(false),
+        cursor: args["cursor"].as_str().map(str::to_string),
+        metadata: args["metadata"]
+            .as_object()
+            .map(|_| args["metadata"].clone()),
     };
     uteke_core::RecallRequest::decode(input).map_err(|e| e.to_string())
 }
@@ -1745,6 +1751,73 @@ fn exec_recall(uteke: &Uteke, args: &Value) -> Result<ToolResult, String> {
                 }
             }
             Ok(text_result(lines.join("\n")))
+        }
+        // Paged recall (#1868): the same result lines, wrapped in a JSON
+        // object that carries `next_cursor` inside the payload (not after
+        // the uteke-recall wrapper).
+        RecallOutput::Paged {
+            results,
+            next_cursor,
+        } => {
+            if results.is_empty() {
+                return Ok(text_result(
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "results": [],
+                        "next_cursor": next_cursor,
+                    }))
+                    .unwrap_or_else(|_| "{}".to_string()),
+                ));
+            }
+            let mut lines = Vec::new();
+            for (i, r) in results.iter().enumerate() {
+                let type_label = match r.result_type {
+                    uteke_core::SearchResultType::Memory => "[mem]",
+                    uteke_core::SearchResultType::Document => "[doc]",
+                };
+                let detail = match &r.result_type {
+                    uteke_core::SearchResultType::Memory => r
+                        .memory_id
+                        .as_ref()
+                        .map(|id| {
+                            format!(
+                                " (id: {}{})",
+                                display_id(id, full_ids),
+                                hit_signals(r.similarity, r.trust_tier)
+                            )
+                        })
+                        .unwrap_or_default(),
+                    uteke_core::SearchResultType::Document => r
+                        .doc_slug
+                        .as_ref()
+                        .map(|slug| format!(" (slug: {})", slug))
+                        .unwrap_or_default(),
+                };
+                lines.push(format!(
+                    "{}{}. [{:.2}] {}",
+                    i + 1,
+                    type_label,
+                    r.score,
+                    r.content
+                ));
+                if !detail.is_empty() {
+                    lines.push(format!("       {}", detail));
+                }
+                if let Some(line) = rooms_text(&r.rooms) {
+                    lines.push(line);
+                }
+            }
+            let mut payload = serde_json::Map::new();
+            payload.insert(
+                "results".to_string(),
+                serde_json::Value::String(lines.join("\n")),
+            );
+            if let Some(c) = next_cursor {
+                payload.insert("next_cursor".to_string(), serde_json::Value::String(c));
+            }
+            Ok(text_result(
+                serde_json::to_string_pretty(&serde_json::Value::Object(payload))
+                    .unwrap_or_else(|_| "{}".to_string()),
+            ))
         }
     }
 }
