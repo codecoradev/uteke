@@ -15,7 +15,7 @@ use crate::memory::types::{SearchResult, UnifiedSearchResult};
 use crate::provenance::TrustTier;
 
 /// Largest candidate window [`ResultFilter::fetch`] asks a strategy for.
-const MAX_WINDOW: usize = 1000;
+pub const MAX_WINDOW: usize = 1000;
 
 /// The filters a recall request carries next to its ranking parameters.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

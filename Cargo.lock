@@ -2938,6 +2938,7 @@ dependencies = [
 name = "uteke-core"
 version = "0.24.2"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "dirs",
  "fs2",
