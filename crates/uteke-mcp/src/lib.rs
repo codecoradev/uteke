@@ -1610,10 +1610,21 @@ pub fn decode_recall_args(args: &Value) -> Result<uteke_core::RecallRequest, Str
             .unwrap_or_default(),
         strategy: args["strategy"].as_str().map(str::to_string),
         explain: args["explain"].as_bool().unwrap_or(false),
-        cursor: args["cursor"].as_str().map(str::to_string),
-        metadata: args["metadata"]
-            .as_object()
-            .map(|_| args["metadata"].clone()),
+        cursor: match args.get("cursor") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if s.is_empty() => None,
+            Some(Value::String(s)) => Some(s.clone()),
+            // Parity with the HTTP surface (#1868): a wrong-typed cursor is
+            // an error, never a silent restart at page 1.
+            Some(_) => return Err("cursor must be a string".to_string()),
+        },
+        metadata: match args.get("metadata") {
+            None | Some(Value::Null) => None,
+            // Parity with the HTTP surface: a present metadata must be a
+            // JSON object (empty object = paged mode with no filter).
+            Some(v) if v.as_object().is_some() => Some(v.clone()),
+            Some(_) => return Err("metadata must be a JSON object of key/value pairs".to_string()),
+        },
     };
     uteke_core::RecallRequest::decode(input).map_err(|e| e.to_string())
 }
@@ -6803,5 +6814,25 @@ mod error_wire_tests {
         let raw = json!({"jsonrpc": "2.0", "id": 1, "method": "no/such"}).to_string();
         let resp: Value = serde_json::from_str(&handle_jsonrpc(&u, &raw).unwrap()).unwrap();
         assert!(resp.get("error").is_some(), "{resp}");
+    }
+
+    #[test]
+    fn wrong_typed_cursor_and_metadata_are_errors_not_silent_nones_1868() {
+        // Parity with the HTTP surface (#1868): a wrong-typed cursor or
+        // metadata must be an error, never a silent drop into unfiltered,
+        // non-paged results (which can loop a paging client forever).
+        let u = Uteke::open_with_backend(":memory:", None).unwrap();
+        for args in [
+            json!({"query": "q", "cursor": 12}),
+            json!({"query": "q", "cursor": true}),
+            json!({"query": "q", "metadata": "x"}),
+            json!({"query": "q", "metadata": [1, 2]}),
+        ] {
+            let resp = rpc(&u, "uteke_recall", args.clone());
+            assert_eq!(
+                resp["result"]["isError"], true,
+                "wrong type must be a tool error: {args}"
+            );
+        }
     }
 }
