@@ -68,6 +68,10 @@
 
 ### Fixed
 
+- **Undoing a `wrong` supersession lifts its tombstone (#1876)** - `uteke contradictions` undo,
+  `POST /contradictions/undo` and `uteke_contradictions_undo` restored the memory but left its
+  rejected-value tombstone, so writing the same text was still refused. The tombstone is now
+  removed in the same transaction as the restore, as `promote` does.
 - `uteke connect <agent> --cloud` examples and its error message named `https://uteke.app`, which
   makes every hooked command call `https://uteke.app/<route>` and get a 404. The value is the API
   base, `https://uteke.app/api/v2` for Uteke Cloud; the help text, the error message and the cloud

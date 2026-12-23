@@ -2162,11 +2162,24 @@ impl crate::Uteke {
             let tx = conn
                 .unchecked_transaction()
                 .map_err(|e| Error::db("begin undo_supersession tx", e))?;
-            tx.execute(
-                "UPDATE memories SET deprecated = 0, valid_until = NULL, deprecate_reason = NULL, deprecated_at = NULL, updated_at = ?1 WHERE id = ?2 AND deprecated = 1",
-                params![now, memory_id],
-            )
-            .map_err(|e| Error::db("restore superseded memory", e))?;
+            let restored = tx
+                .execute(
+                    "UPDATE memories SET deprecated = 0, valid_until = NULL, deprecate_reason = NULL, deprecated_at = NULL, updated_at = ?1 WHERE id = ?2 AND deprecated = 1",
+                    params![now, memory_id],
+                )
+                .map_err(|e| Error::db("restore superseded memory", e))?;
+            // As in promote(): a restored value is not wrong, drop its
+            // tombstone by its text (#1876), in the same transaction.
+            if restored > 0 {
+                let content: String = tx
+                    .query_row(
+                        "SELECT content FROM memories WHERE id = ?1",
+                        params![memory_id],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| Error::db("read restored memory", e))?;
+                crate::tombstone::remove(&tx, &content)?;
+            }
             tx.execute(
                 "DELETE FROM memory_edges WHERE source_id = ?1 AND edge_type = ?2 AND target_id = ?3",
                 params![memory_id, EDGE_SUPERSEDED_BY, superseded_by],

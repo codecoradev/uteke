@@ -115,6 +115,16 @@ pub(crate) fn record(
     Ok(())
 }
 
+/// Remove the tombstone of `content` through `conn` (an open transaction when
+/// the caller has one). Returns the number removed (0 or 1).
+pub(crate) fn remove(conn: &rusqlite::Connection, content: &str) -> Result<usize, Error> {
+    conn.execute(
+        "DELETE FROM rejected_values WHERE hash = ?1",
+        params![tombstone_hash(content)],
+    )
+    .map_err(|e| Error::db("remove tombstone", e))
+}
+
 /// Restore tombstones (structural import). Existing ones win. Returns the
 /// number added.
 pub(crate) fn insert_all(conn: &rusqlite::Connection, items: &[Tombstone]) -> Result<usize, Error> {
@@ -154,12 +164,7 @@ impl crate::Uteke {
     /// Remove the tombstone of `content`, whichever memory recorded it.
     /// Returns the number removed (0 or 1).
     pub(crate) fn remove_tombstone_of(&self, content: &str) -> Result<usize, Error> {
-        self.graph_store()
-            .execute(
-                "DELETE FROM rejected_values WHERE hash = ?1",
-                params![tombstone_hash(content)],
-            )
-            .map_err(|e| Error::db("remove tombstone", e))
+        remove(self.graph_store(), content)
     }
 
     /// Every tombstone, newest first.
@@ -358,6 +363,40 @@ mod write_path_tests {
         let pruned = u.prune(30, None, false).unwrap();
         assert_eq!(pruned.pruned, 1);
         assert!(u.get_by_id(&id).unwrap().is_none(), "the row is gone");
+        rejected(u.remember("The deploy target is staging-2", &[], None, None));
+    }
+
+    #[test]
+    fn undo_supersession_lifts_the_tombstone_of_a_wrong_value() {
+        let u = open_keyword();
+        let old = u
+            .remember("Cache TTL is 5 minutes", &[], None, None)
+            .unwrap();
+        let new = u
+            .remember("Cache TTL is 15 minutes", &[], None, None)
+            .unwrap();
+        u.supersede(&old, &new, Some("wrong")).unwrap();
+        assert_eq!(u.tombstones().unwrap().len(), 1);
+
+        assert!(u.undo_supersession(&old).unwrap().is_some());
+        assert!(u.tombstones().unwrap().is_empty());
+        u.remember("Cache TTL is 5 minutes", &[], None, None)
+            .unwrap();
+    }
+
+    #[test]
+    fn undo_supersession_leaves_the_tombstones_of_other_texts() {
+        let u = open_keyword();
+        wrong_value(&u);
+        let old = u
+            .remember("Cache TTL is 5 minutes", &[], None, None)
+            .unwrap();
+        let new = u
+            .remember("Cache TTL is 15 minutes", &[], None, None)
+            .unwrap();
+        u.supersede(&old, &new, Some("outdated")).unwrap();
+        assert!(u.undo_supersession(&old).unwrap().is_some());
+        assert_eq!(u.tombstones().unwrap().len(), 1);
         rejected(u.remember("The deploy target is staging-2", &[], None, None));
     }
 
