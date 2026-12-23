@@ -237,7 +237,10 @@ impl RecallRequest {
             ));
         }
         let limit = input.limit.unwrap_or(RECALL_DEFAULT_LIMIT);
-        let limit = limit.min(RECALL_HTTP_MAX_LIMIT);
+        // Clamp to at least 1 (#1868 cora finding): limit 0 produced an
+        // empty page whose next_cursor kept the same offset, looping a
+        // paging client forever.
+        let limit = limit.clamp(1, RECALL_HTTP_MAX_LIMIT);
         // #1868: `metadata` must be a JSON object when present; `cursor`
         // conflicts with the modes that cannot page are validated where the
         // decision tree runs.
@@ -451,11 +454,22 @@ mod tests {
 
     #[test]
     fn limit_at_and_below_cap_is_untouched() {
-        for l in [0, 1, 99, 100] {
+        for l in [1, 99, 100] {
             let mut i = input("q");
             i.limit = Some(l);
             assert_eq!(RecallRequest::decode(i).unwrap().limit, l);
         }
+    }
+
+    #[test]
+    fn zero_limit_clamps_to_one_no_infinite_page_loop_1868() {
+        let mut i = input("q");
+        i.limit = Some(0);
+        assert_eq!(RecallRequest::decode(i).unwrap().limit, 1);
+    }
+
+    #[test]
+    fn limit_above_the_cap_clamps_to_the_cap() {
         let mut i = input("q");
         i.limit = Some(101);
         assert_eq!(RecallRequest::decode(i).unwrap().limit, 100);
