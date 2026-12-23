@@ -452,10 +452,12 @@ impl Uteke {
         }
         sort_unified(&mut results);
         if let Some(f) = metadata {
+            // The metadata filter is a MEMORY metadata filter (see the API
+            // docs): with a filter active, document rows never match and are
+            // excluded outright; memory rows must satisfy every filter key.
             results.retain(|r| {
-                // Documents carry no memory metadata; a memory may.
-                r.result_type != crate::memory::types::SearchResultType::Memory
-                    || metadata_matches(r.metadata.as_ref().unwrap_or(&serde_json::Value::Null), f)
+                r.result_type == crate::memory::types::SearchResultType::Memory
+                    && metadata_matches(r.metadata.as_ref().unwrap_or(&serde_json::Value::Null), f)
             });
         }
         // The offset indexes the FILTERED, deterministically ordered set.
