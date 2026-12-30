@@ -145,7 +145,7 @@ impl crate::Uteke {
             // Update SQLite first, then vector index
             let updated = self.store.update_fields(
                 id,
-                content,
+                Some((c, &new_embedding)),
                 tags,
                 metadata,
                 importance,

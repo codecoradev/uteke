@@ -352,13 +352,13 @@ impl super::Store {
     /// does not exist. Always sets `updated_at` to the provided timestamp.
     ///
     /// When `tags` is `Some`, performs dual-write: replaces junction table.
-    /// When `content` is `Some`, caller must handle embedding regeneration
-    /// separately (via `VectorIndex::insert` with the new embedding).
+    /// `content` comes with its new vector: a rebuild of the index reads the
+    /// vectors from here, so one that only reached the index would be undone.
     #[allow(clippy::too_many_arguments)]
     pub fn update_fields(
         &self,
         id: &str,
-        content: Option<&str>,
+        content: Option<(&str, &[f32])>,
         tags: Option<&[String]>,
         metadata: Option<&serde_json::Value>,
         importance: Option<f64>,
@@ -373,9 +373,11 @@ impl super::Store {
         set_clauses.push("updated_at = ?".to_string());
         params_vec.push(Box::new(updated_at.to_rfc3339()));
 
-        if let Some(c) = content {
+        if let Some((c, embedding)) = content {
             set_clauses.push("content = ?".to_string());
             params_vec.push(Box::new(c.to_string()));
+            set_clauses.push("embedding = ?".to_string());
+            params_vec.push(Box::new(super::store::serialize_embedding(embedding)));
             // Detect content_type for JSON content
             let ct = detect_content_type(c);
             set_clauses.push("content_type = ?".to_string());
@@ -456,7 +458,7 @@ impl super::Store {
         // the same shape as uteke-cloud #354). Both happen in this
         // transaction: if either fails, the content write rolls back, so a
         // hash mismatch only ever means the content changed outside the API.
-        if let (Some(c), true) = (content, rows > 0) {
+        if let (Some((c, _)), true) = (content, rows > 0) {
             let new_hash = crate::provenance::content_hash(c);
             tx.execute(
                 "UPDATE memories SET source_hash = ?1 WHERE id = ?2",
@@ -656,6 +658,27 @@ impl super::Store {
             memories.push(m);
         }
         Ok(memories)
+    }
+
+    /// The current vector of an index key, a memory id or `chunk:<id>`; `None`
+    /// for one that is gone, deprecated or not embedded yet.
+    pub(crate) fn stored_vector(&self, key: &str) -> Result<Option<Vec<f32>>, Error> {
+        let (sql, id) = match key.strip_prefix("chunk:") {
+            Some(chunk) => ("SELECT embedding FROM document_chunks WHERE id = ?1", chunk),
+            None => (
+                "SELECT embedding FROM memories WHERE id = ?1 AND deprecated = 0",
+                key,
+            ),
+        };
+        let blob: Option<Option<Vec<u8>>> = self
+            .conn
+            .query_row(sql, params![id], |row| row.get(0))
+            .optional()
+            .map_err(|e| Error::db("read stored vector", e))?;
+        Ok(blob
+            .flatten()
+            .map(|b| super::store::deserialize_embedding(&b))
+            .filter(|v| !v.is_empty()))
     }
 
     /// Load all memories for index rebuilding, optionally filtered by namespace.

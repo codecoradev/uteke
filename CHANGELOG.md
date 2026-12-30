@@ -90,6 +90,23 @@
   makes every hooked command call `https://uteke.app/<route>` and get a 404. The value is the API
   base, `https://uteke.app/api/v2` for Uteke Cloud; the help text, the error message and the cloud
   mode entry above now say so.
+- **The session-start hook no longer shows other projects' memories (#1895)** - in a folder the store
+  knows nothing about, Claude Code, Codex and Cursor got up to 8 unrelated memories under "Memories stored in
+  uteke for <folder>". The hook now keeps a memory only when its text, title, tags or rooms name the
+  project, or its `similarity` reaches the strict floor (`[recall] min_score_strict`).
+- **The `fts5` strategy scores by keyword rank again (#1892)** - it read the column next to the rank,
+  `recall_count`, so the hit recalled most often scored 0 and `--min` dropped it. The best keyword match
+  now scores 1.0 before the boosts. `hybrid` and `fusion` use positions and did not change.
+- **An edited memory keeps its new vector (#1887)** - an update wrote the new vector to the index file only,
+  so `uteke repair`, or any other rebuild of the index, brought back the vector of the old text and recall
+  matched what the memory used to say. The vector is now saved with the text. A memory edited before this
+  version and hit by a rebuild keeps the old vector until its text changes.
+- **Three silent behaviours now say so (#1887)** - (1) `recall` with `--salience`, `--recency`,
+  `--related`, `--depth` or `--where` while a server runs warns on stderr that it reads the local store;
+  (2) vectors written while another process held the vector index file never reached that file: their ids now
+  go to `<index file>.missed`, the next open that gets the file brings them in from SQLite, and the warning at
+  open says so; (3) an empty
+  `recall --strict` says that keyword-only matches have no similarity and were dropped.
 
 ### Docs
 

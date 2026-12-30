@@ -1486,7 +1486,9 @@ mod tests {
             panic!()
         };
         let mut s: Vec<f32> = results.iter().map(|r| r.score).collect();
-        s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        // Best first: the boosts are a share of the score, and the weakest
+        // keyword hit scores 0.
+        s.sort_by(|a, b| b.partial_cmp(a).unwrap());
         s
     }
 

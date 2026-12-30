@@ -600,7 +600,7 @@ uteke recall "api design" --context
 | Flag | Description |
 |------|-------------|
 | `--min <score>` | Minimum score (default 0.0 since 0.17.x, #1223: fusion scores are rank-based, not cosine). `--min-score` is accepted as an alias (#1593) |
-| `--strict` | Confident matches only: keep a hit when its `similarity` (the vector-leg cosine) reaches `min_score_strict` (default 0.5). Hits found by full-text search only have no similarity and are dropped. `score` and `--min` are unchanged, and `--strict` works under every strategy (#1650). See [the floor benchmark](../benchmarks/internal/STRICT_FLOOR.md) |
+| `--strict` | Confident matches only: keep a hit when its `similarity` (the vector-leg cosine) reaches `min_score_strict` (default 0.5). Hits found by full-text search only have no similarity and are dropped; when nothing is left the human output says so. `score` and `--min` are unchanged, and `--strict` works under every strategy (#1650). See [the floor benchmark](../benchmarks/internal/STRICT_FLOOR.md) |
 | `--at <timestamp>` | Query memories at point in time (RFC3339), including those deprecated after it (#1598) |
 | `--history` | Deprecated, no effect: `--at` always includes memories deprecated after it. Needs `--at` |
 | `--related` | Follow relationship edges |
@@ -1252,7 +1252,7 @@ RUST_LOG=info uteke-serve --port 8767
 
 When `[server] enabled = true` is set in config, the CLI auto-routes commands through the server. Falls back to local store if server is not running.
 
-`uteke recall` builds one request (`uteke_core::RecallRequest`) and runs it through the same entry point (`Uteke::run_recall`) as `POST /recall` and the MCP tool, so a local store and a server give the same answer to the same command. `--strategy`, `--explain`, `--pack`, `--type`, `--at`, `--entity`, `--category`, `--enrich`, `--min`, `--strict` and `--min-trust` travel in the request body; `--context` and `--content-format` only change how the answer is printed. Five flags have no field in `POST /recall` (adding one would change a CORE endpoint): `--salience`, `--recency`, `--related`, `--depth` and `--where`. A command that uses one of them runs against the local store instead of the server.
+`uteke recall` builds one request (`uteke_core::RecallRequest`) and runs it through the same entry point (`Uteke::run_recall`) as `POST /recall` and the MCP tool, so a local store and a server give the same answer to the same command. `--strategy`, `--explain`, `--pack`, `--type`, `--at`, `--entity`, `--category`, `--enrich`, `--min`, `--strict` and `--min-trust` travel in the request body; `--context` and `--content-format` only change how the answer is printed. Five flags have no field in `POST /recall` (adding one would change a CORE endpoint): `--salience`, `--recency`, `--related`, `--depth` and `--where`. A command that uses one of them runs against the local store instead of the server and prints a warning on stderr that names the flags.
 
 ### HTTP Endpoints
 
