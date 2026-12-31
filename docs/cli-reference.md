@@ -1533,7 +1533,7 @@ uteke skill lint ~/.claude/skills
 uteke skill lint                     # what the last index found, for the library
 ```
 
-Checks `SKILL.md`. Errors (the skill is invalid and cannot be approved): no or unclosed frontmatter, no `name`, a `name` that is not a slug or differs from the directory name, no `description` or one over 1024 characters. Warnings: an empty body, a `compatibility` over 500 characters. With a directory nothing is stored and no store is needed. The exit status is 1 when a skill is invalid or a directory unreadable.
+Checks `SKILL.md`. Errors (the skill is invalid and cannot be approved): no or unclosed frontmatter, no `name`, a `name` that is not a slug or differs from the directory name, no `description` or one over 1024 characters, a list as `name`, `description` or `compatibility`. Warnings: an empty body, a `compatibility` over 500 characters, a nested block that is not read. The frontmatter is a subset of YAML: `key: value` with plain or quoted values, `>` and `|` blocks, and lists of plain items (`- Read`, indented or not), read as one value joined with `, `. Any other nested block is skipped with a warning; `metadata` is skipped without one. With a directory nothing is stored and no store is needed. The exit status is 1 when a skill is invalid or a directory unreadable.
 
 ### `uteke skill approve`
 
