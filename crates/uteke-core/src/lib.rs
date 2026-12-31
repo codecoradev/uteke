@@ -38,6 +38,8 @@ pub use embedder_handle::EmbedderHandle;
 pub use embedding::EmbeddingWarmer;
 #[cfg(test)]
 mod boost_reorder_bench;
+#[cfg(test)]
+mod bulk_write_bench;
 pub mod embedding_config;
 #[cfg(test)]
 mod engine_settings_tests;

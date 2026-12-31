@@ -1,0 +1,95 @@
+{
+  "config": {
+    "backend": "usearch",
+    "clusters": 500,
+    "dims": 768,
+    "rows": 10000,
+    "base_commit": "b4b6d252 (develop, 2026-12-31)",
+    "machine": "4 vCPU cloud container, release build with thin settings (LTO off, 16 codegen units)",
+    "command": "UTEKE_BENCH_OUT=<file> cargo test -p uteke-core --release --lib bulk_write_bench -- --ignored"
+  },
+  "before": {
+    "edges": 102400,
+    "steps": [
+      {
+        "cosine_links_ms": 2.098,
+        "duplicate_check_ms": 1.495,
+        "memories": 1000,
+        "remember_ms_mean_since_last_step": 3.806,
+        "saves_since_last_step": 15,
+        "whole_index_save_ms": 21.13
+      },
+      {
+        "cosine_links_ms": 4.43,
+        "duplicate_check_ms": 3.466,
+        "memories": 2500,
+        "remember_ms_mean_since_last_step": 8.728,
+        "saves_since_last_step": 28,
+        "whole_index_save_ms": 49.13
+      },
+      {
+        "cosine_links_ms": 8.053,
+        "duplicate_check_ms": 6.568,
+        "memories": 5000,
+        "remember_ms_mean_since_last_step": 15.482,
+        "saves_since_last_step": 44,
+        "whole_index_save_ms": 104.958
+      },
+      {
+        "cosine_links_ms": 13.41,
+        "duplicate_check_ms": 12.224,
+        "memories": 10000,
+        "remember_ms_mean_since_last_step": 25.49,
+        "saves_since_last_step": 83,
+        "whole_index_save_ms": 189.148
+      }
+    ],
+    "total_seconds": 183.1
+  },
+  "after": {
+    "edges": 102400,
+    "steps": [
+      {
+        "cosine_links_ms": 0.675,
+        "duplicate_check_ms": 0.204,
+        "memories": 1000,
+        "of_which_index_search_ms": 0.174,
+        "of_which_live_id_query_ms": 0.009,
+        "remember_ms_mean_since_last_step": 2.244,
+        "saves_since_last_step": 15,
+        "whole_index_save_ms": 20.18
+      },
+      {
+        "cosine_links_ms": 1.309,
+        "duplicate_check_ms": 0.285,
+        "memories": 2500,
+        "of_which_index_search_ms": 0.245,
+        "of_which_live_id_query_ms": 0.009,
+        "remember_ms_mean_since_last_step": 3.918,
+        "saves_since_last_step": 28,
+        "whole_index_save_ms": 50.033
+      },
+      {
+        "cosine_links_ms": 1.45,
+        "duplicate_check_ms": 0.357,
+        "memories": 5000,
+        "of_which_index_search_ms": 0.299,
+        "of_which_live_id_query_ms": 0.009,
+        "remember_ms_mean_since_last_step": 5.126,
+        "saves_since_last_step": 44,
+        "whole_index_save_ms": 95.309
+      },
+      {
+        "cosine_links_ms": 1.833,
+        "duplicate_check_ms": 0.501,
+        "memories": 10000,
+        "of_which_index_search_ms": 0.451,
+        "of_which_live_id_query_ms": 0.007,
+        "remember_ms_mean_since_last_step": 6.563,
+        "saves_since_last_step": 83,
+        "whole_index_save_ms": 189.079
+      }
+    ],
+    "total_seconds": 53.8
+  }
+}
