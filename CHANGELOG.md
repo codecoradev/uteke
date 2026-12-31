@@ -70,18 +70,14 @@
   start costs about 3 to 4 seconds per new prompt (0.02 s for a repeated one; a running `uteke-serve` removes
   the model load). Works without `[capture]`.
 - **Cloud mode (#1791)**: with `UTEKE_BASE_URL` (and `UTEKE_CLOUD_TOKEN`) set, the CLI routes
-  memory, room and document commands to a remote endpoint (`https://uteke.app/api/v2` for Uteke Cloud, or your own
-  `uteke-serve`; the address works with or without `/api/v2`) instead of the local store. Routed: `remember` (also `--room`),
+  memory, room and document commands to a remote endpoint (the API base, `https://uteke.app/api/v2` for
+  Uteke Cloud, or any server speaking the same CORE wire) instead of the local store. Routed: `remember` (also `--room`),
   `recall`, `search`, `list`, `get`, `stats`, `forget`, `room` (all subcommands except
   `consolidate`), and `doc` `create`/`get`/`list`/`children`/`search`/`delete`. Not routed
   commands refuse with a message instead of silently hitting the local store (#1439 lesson);
   `--store` keeps a run local; a missing token warns and falls back (or fails under
-  `UTEKE_STRICT=1`); refused requests always fail the command. Uteke Cloud answers some routes
-  under another method and in another shape than `uteke-serve`: the CLI reads both. An option
-  Cloud does not have (`recall --type doc`, `--tags` or `--explain`, `list --at`, `doc children`
-  and a few more, listed in the configuration guide) is refused with a message, and a plain
-  `recall` says on stderr that documents were not searched. Verified end-to-end against
-  `uteke-serve` and a live Cloud server.
+  `UTEKE_STRICT=1`); refused requests always fail the command. Verified end-to-end against a
+  live API server.
 - **`uteke skill push` and `uteke skill pull` (contract Amendment 5)**: `push <dir>` lints the skill
   packages under a directory and uploads them to Uteke Cloud as drafts, failing when Cloud's package
   hash differs from the local one and skipping a package Cloud already holds; `pull <slug>` downloads
@@ -106,6 +102,19 @@
   toml, uuid, chrono, thiserror, tracing, which, tar, yaml-rust2 and rcgen (tests only).
 
 ### Fixed
+- **Cloud mode works against Uteke Cloud** - the routed commands were only tested against `uteke-serve`, whose answers
+  differ from Cloud's, so most of them ended in a parse error or a 405 there: `recall`, `search`, `list`, `get`,
+  `stats`, `room list|recall|search|stats`, `doc get|list|delete`, the skill reads, and `remember --room` for a room
+  that did not exist yet. The CLI now reads both shapes. The per-prompt recall hook gets its packed memories and their
+  ids, so it does not repeat a memory in a session. A filter the remote accepts but does not apply (`--tags`,
+  `--type doc`, `--author`) is an error instead of unfiltered hits, and `doc children` is refused on Cloud, which has
+  no parent filter.
+- **Cloud mode no longer drops options without a word** - `remember` lost `--source`, `--source-type`, `--author-type`,
+  `--valid-from`, `--valid-until` and `--detect-contradiction` on every remote; they are sent now, or refused together
+  with `--room`. On Uteke Cloud, `recall --strategy`, `--enrich` and `--explain`, `room recall --min` with a query and
+  `list --at` are refused, a plain `recall` says that documents were not searched, `room recall` without a limit
+  returns up to 100 memories instead of one, and `skill list --status draft` finds the versions waiting for review.
+  Warnings from the remote are printed, and `UTEKE_BASE_URL` works with or without `/api/v2`.
 - **Documents pass the privacy filter (#1880)** - `doc create`, `doc update`, `import` and `import-dir`, `POST /doc/create`
   and `/doc/update` and the MCP tools masked nothing: a secret in a document was stored and embedded as typed. Now
   they follow `[privacy] mode` like memories, as Uteke Cloud already did (contract issue uteke-cloud#1001): `redact`

@@ -810,7 +810,7 @@ fn cloud_state(cloud: &CloudWiring) -> &'static str {
     // Outside the API prefix: under it, Uteke Cloud asks for the token first.
     let url = format!(
         "{}/health",
-        crate::commands::cloud::cloud_wire::root(&cloud.base_url)
+        crate::commands::cloud::wire::root(&cloud.base_url)
     );
     let ok = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_millis(1500))

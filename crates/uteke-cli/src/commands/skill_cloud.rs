@@ -61,7 +61,7 @@ fn remote() -> Result<String, String> {
             "{TOKEN_ENV} is not set: the remote would refuse the request. Set it to your key."
         ));
     }
-    Ok(super::cloud_wire::api_base(&base))
+    Ok(super::wire::api_base(&base))
 }
 
 pub(crate) fn run(cli: &Cli, command: &SkillCommands) -> Result<(), String> {

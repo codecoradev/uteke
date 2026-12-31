@@ -1,9 +1,10 @@
 //! Cloud mode E2E (#1791): the CLI talks to a real API server when
 //! `UTEKE_BASE_URL`/`UTEKE_CLOUD_TOKEN` are set, instead of the local store.
 //!
-//! Most tests use `uteke-serve` as the remote. Uteke Cloud answers some routes
-//! under another method and in another shape; the tests on `CloudStub` cover
-//! that dialect. The CLI must:
+//! The remote here is `uteke-serve` — the same wire uteke-cloud serves for the
+//! CORE subset the contract pins (`kontrak-core-cloud/02-daftar-core`), so the
+//! routed commands and bodies are the same. Uteke Cloud answers some of them in
+//! another shape; the last section replays its recorded answers. The CLI must:
 //! - write and recall through the remote (`room remember`/`room recall`,
 //!   `remember`, `recall`),
 //! - keep `--store` runs local even with the cloud env set,
@@ -157,14 +158,15 @@ fn start_embedder_stub(dims: usize) -> String {
     format!("http://127.0.0.1:{port}/v1")
 }
 
-fn serve_embeddings(mut stream: TcpStream, dims: usize) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+/// One HTTP request as (head, body), or `None` when the peer went away.
+fn read_request(stream: &mut TcpStream) -> Option<(String, String)> {
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let (head_end, content_length) = loop {
-        let n = stream.read(&mut chunk)?;
+        let n = stream.read(&mut chunk).ok()?;
         if n == 0 {
-            return Ok(());
+            return None;
         }
         buf.extend_from_slice(&chunk[..n]);
         if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -178,14 +180,21 @@ fn serve_embeddings(mut stream: TcpStream, dims: usize) -> std::io::Result<()> {
         }
     };
     while buf.len() < head_end + content_length {
-        let n = stream.read(&mut chunk)?;
+        let n = stream.read(&mut chunk).ok()?;
         if n == 0 {
             break;
         }
         buf.extend_from_slice(&chunk[..n]);
     }
-    let body: serde_json::Value =
-        serde_json::from_slice(&buf[head_end..]).unwrap_or(serde_json::Value::Null);
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    Some((text(&buf[..head_end]), text(&buf[head_end..])))
+}
+
+fn serve_embeddings(mut stream: TcpStream, dims: usize) -> std::io::Result<()> {
+    let Some((_, body)) = read_request(&mut stream) else {
+        return Ok(());
+    };
+    let body: serde_json::Value = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
     let count = match &body["input"] {
         serde_json::Value::Array(items) => items.len().max(1),
         _ => 1,
@@ -550,6 +559,9 @@ fn run_hook_command(command: &str, home: &Path, payload: &str) -> Output {
         .arg("-c")
         .arg(command)
         .env("UTEKE_HOME", home)
+        // hook.log and the ids a session has seen live under the user's home.
+        .env("HOME", home)
+        .env("USERPROFILE", home)
         .env("UTEKE_NO_UPDATE_CHECK", "1")
         .env("ORT_LIB_PATH", "/nonexistent/uteke-test/libonnxruntime.so")
         .env_remove("UTEKE_BASE_URL")
@@ -867,362 +879,285 @@ fn doctor_reports_the_target_line() {
     );
 }
 
-// ── Uteke Cloud's dialect ────────────────────────────────────────────
+// ── Uteke Cloud's own answers ────────────────────────────────────────
 
-/// A server that speaks the REST dialect of Uteke Cloud: everything under
-/// `/api/v2`, lists wrapped in an object, hits with `id` and no
-/// `result_type`, and some reads under another method than `uteke-serve`. It
-/// keeps every request so a test can say what was sent, and how often.
-struct CloudStub {
-    root: String,
-    requests: std::sync::Arc<std::sync::Mutex<Vec<(String, serde_json::Value)>>>,
-}
+const HIT_ID: &str = "01a2cd31-0f72-7157-9146-6fb010790256";
 
-const STUB_ID: &str = "01a2cd38-655a-76a4-90be-645904c19f32";
-
-impl CloudStub {
-    fn start() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind the cloud stub");
-        let root = format!("http://{}", listener.local_addr().unwrap());
-        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let log = requests.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let Some((target, body, mut stream)) = read_request(stream) else {
-                    continue;
-                };
-                let (status, answer) = cloud_answer(&target, &body);
-                log.lock().unwrap().push((target, body));
-                // Axum answers a wrong method with an empty body.
-                let text = answer.map(|a| a.to_string()).unwrap_or_default();
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
-                    text.len()
-                );
-            }
-        });
-        Self { root, requests }
-    }
-
-    /// The bodies of the requests to `target` (`METHOD /path?query`).
-    fn sent(&self, target: &str) -> Vec<serde_json::Value> {
-        let log = self.requests.lock().unwrap();
-        log.iter()
-            .filter(|(t, _)| t == target)
-            .map(|(_, body)| body.clone())
-            .collect()
-    }
-
-    fn command(&self, cli: &Cli, base: &str, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_uteke"));
-        command
-            .args(args)
-            // `HOME` too: the hook keeps its log and session notes there.
-            .env("HOME", cli.dir.path())
-            .env("USERPROFILE", cli.dir.path())
-            .env("UTEKE_HOME", cli.dir.path().join("home"))
-            .env("UTEKE_NO_UPDATE_CHECK", "1")
-            .env("UTEKE_BASE_URL", format!("{}{base}", self.root))
-            .env("UTEKE_CLOUD_TOKEN", "stub-token")
-            .env_remove("UTEKE_AUTH_TOKEN")
-            .env_remove("UTEKE_STRICT");
-        command
-    }
-
-    /// `(success, stdout, stderr)` of a run with the documented base.
-    fn run(&self, cli: &Cli, args: &[&str]) -> (bool, String, String) {
-        let out = self
-            .command(cli, "/api/v2", args)
-            .output()
-            .expect("run uteke");
-        (
-            out.status.success(),
-            String::from_utf8(out.stdout).unwrap(),
-            String::from_utf8(out.stderr).unwrap(),
-        )
-    }
-
-    fn json(&self, cli: &Cli, args: &[&str]) -> serde_json::Value {
-        let (ok, stdout, stderr) = self.run(cli, args);
-        assert!(ok, "uteke {args:?} failed: {stderr}");
-        serde_json::from_str(&stdout)
-            .unwrap_or_else(|e| panic!("uteke {args:?} printed no JSON ({e}): {stdout}"))
-    }
-
-    fn refused(&self, cli: &Cli, args: &[&str]) -> String {
-        let (ok, stdout, stderr) = self.run(cli, args);
-        assert!(!ok, "uteke {args:?} must be refused: {stdout}");
-        stderr
-    }
-}
-
-/// `METHOD /target`, the JSON body (or null) and the stream to answer on.
-fn read_request(mut stream: TcpStream) -> Option<(String, serde_json::Value, TcpStream)> {
-    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 4096];
-    loop {
-        let head = buf.windows(4).position(|w| w == b"\r\n\r\n");
-        if let Some(end) = head {
-            let text = String::from_utf8_lossy(&buf[..end]).to_string();
-            let length = text
-                .lines()
-                .find_map(|l| {
-                    l.to_ascii_lowercase()
-                        .strip_prefix("content-length:")?
-                        .trim()
-                        .parse()
-                        .ok()
-                })
-                .unwrap_or(0);
-            if buf.len() >= end + 4 + length {
-                let mut words = text.split_whitespace();
-                let target = format!("{} {}", words.next()?, words.next()?);
-                let body = serde_json::from_slice(&buf[end + 4..]).unwrap_or_default();
-                return Some((target, body, stream));
-            }
-        }
-        match stream.read(&mut chunk) {
-            Ok(n) if n > 0 => buf.extend_from_slice(&chunk[..n]),
-            _ => return None,
-        }
-    }
-}
-
-fn cloud_answer(target: &str, body: &serde_json::Value) -> (u16, Option<serde_json::Value>) {
-    use serde_json::json;
-    let mut memory = json!({
-        "access_count": 0, "author": "claude", "author_type": "agent",
-        "content": "Deploys of the gateway run on tags", "content_type": "text",
-        "created_at": "2026-12-31T17:49:14.963848Z", "deprecated": false, "deprecated_at": null,
-        "id": STUB_ID, "importance": 0.5, "last_accessed": null, "memory_type": "decision",
-        "metadata": {}, "namespace": "default", "pinned": false, "recall_count": 0,
-        "slug": null, "source": null, "source_type": "user", "tags": ["ops"],
-        "updated_at": "2026-12-31T17:49:14.963848Z", "valid_from": null, "valid_until": null
-    });
-    let stored = memory.clone();
-    memory["rooms"] = json!([{"room_id": "demo:wire", "room_name": "Wire"}]);
-    let keyword_hit = memory.clone();
-    memory["score"] = json!(0.044);
-    memory["similarity"] = json!(0.62);
-    memory["trust_tier"] = json!("agent");
-    let Some((method, path)) = target.split_once(" /api/v2") else {
-        return (404, Some(json!({"error": "not_found"})));
-    };
-    let doc = json!({
-        "id": STUB_ID, "slug": "wire-guide", "title": "Wire guide", "content": "# Wire guide",
-        "namespace": "default", "parent_id": null, "path": "/x/", "depth": 0, "sort_order": 0,
-        "has_children": true, "version": 3, "tags": [], "metadata": {}, "chunks": [],
-        "created_at": "2026-12-31T17:49:14Z", "updated_at": "2026-12-31T17:49:14Z"
-    });
-    let ok = |v: serde_json::Value| (200, Some(v));
+/// Answers recorded from Uteke Cloud 0.29.2, trimmed. `request` is the head
+/// and body of the call.
+fn cloud_answer(method: &str, path: &str, body: &str, room_exists: bool) -> (u16, String) {
+    let hit = format!(
+        r#"{{"id":"{HIT_ID}","content":"The deploy runs from a tag.","content_type":"text",
+        "created_at":"2026-12-31T17:41:14.225025Z","updated_at":"2026-12-31T17:41:14.225025Z",
+        "author":null,"author_type":"agent","deprecated":false,"importance":0.5,
+        "memory_type":"fact","metadata":{{}},"namespace":"default","pinned":false,
+        "score":0.5,"similarity":0.75,"source":null,"source_type":"user","tags":["ops"],
+        "trust_tier":"agent"}}"#
+    );
+    let ok = |s: String| (200, s);
+    let path = path.split('?').next().unwrap_or(path);
     match (method, path) {
-        ("POST", "/list" | "/stats" | "/doc/list" | "/doc/get")
-        | ("DELETE", "/doc/delete?slug=wire-guide") => (405, None),
-        ("GET", p) if p.starts_with("/memory?") => (405, None),
-        ("GET", p) if p.starts_with("/stats") => ok(json!({
-            "total_memories": 7, "unique_tags": 2, "db_size_bytes": 185, "hot": 7, "warm": 0,
-            "cold": 0, "cache_hits": 0, "cache_misses": 0, "documents": 2, "rooms": 1
-        })),
-        ("GET", p) if p.starts_with("/list?") => ok(json!({"memories": [stored]})),
-        ("GET", p) if p == format!("/memory/{STUB_ID}") => ok(stored),
-        ("POST", "/remember") => ok(json!({
-            "id": STUB_ID, "embedding_queued": true, "embedding_written": false
-        })),
-        ("POST", "/room/remember") if body["room_id"] == "demo:wire" => ok(stored),
-        ("POST", "/room/remember") => (404, Some(json!({"error": "room_not_found"}))),
-        ("POST", "/recall") if body["query"] == "nothing" && body["pack"] == true => ok(json!({
-            "selected": [], "skipped": [], "budget_used": 0, "budget_chars": 4000
-        })),
-        ("POST", "/recall") if body["pack"] == true => ok(json!({
-            "selected": [memory], "budget_used": 58, "budget_chars": body["budget_chars"],
-            "skipped": [{"content": "old", "memory_id": "old-id", "reason": "excluded"}]
-        })),
-        ("POST", "/recall") => ok(json!({
-            "results": [memory], "next_cursor": "abc",
-            "warning": "these results match keywords only"
-        })),
-        ("POST", "/search") => ok(json!({"results": [keyword_hit]})),
-        ("GET", p) if p.starts_with("/room/list") => ok(json!({"rooms": [{
-            "created_at": "2026-12-31T17:49:14Z", "namespace": "default",
-            "room_id": "demo:wire", "title": "Wire"
-        }]})),
-        ("POST", "/room/recall") => ok(json!({"results": [memory]})),
-        ("POST", "/room/stats") => ok(json!({"room_id": "demo:wire", "memory_count": 1})),
-        ("POST", "/room/search") => ok(json!({"rooms": [{
-            "description": null, "memories": 1, "room_id": "demo:wire", "room_name": "Wire",
-            "score": 0.016, "updated_at": null,
-            "matches": [{"content": "Deploys", "id": STUB_ID, "score": 0.04}]
-        }]})),
-        ("GET", "/doc/list?limit=5") => ok(json!({"documents": [{
-            "created_at": "2026-12-31T17:49:14Z", "id": STUB_ID, "namespace": "default",
-            "slug": "wire-guide", "title": "Wire guide"
-        }]})),
-        ("GET", "/doc/get?slug=wire-guide") => ok(doc),
-        ("POST", "/doc/delete") if body["id"] == STUB_ID => {
-            ok(json!({"deleted": true, "id": STUB_ID}))
+        ("POST", "/api/v2/recall") if body.contains(r#""pack":true"#) => {
+            let (selected, skipped) = if body.contains(HIT_ID) {
+                (
+                    String::new(),
+                    format!(r#"{{"content":"x","memory_id":"{HIT_ID}","reason":"excluded"}}"#),
+                )
+            } else {
+                (hit, String::new())
+            };
+            ok(format!(
+                r#"{{"budget_chars":1500,"budget_used":27,"selected":[{selected}],"skipped":[{skipped}]}}"#
+            ))
         }
-        ("POST", "/skill/list") => ok(json!({
-            "count": 0, "limit": 50, "skills": [], "total": 0,
-            "status": body["status"].as_str().unwrap_or("approved")
-        })),
-        _ => (500, Some(json!({"error": "internal_error"}))),
+        // Cloud reads a limit of 0 as 1: the CLI must not send it.
+        ("POST", "/api/v2/room/recall") if body.contains(r#""limit":0"#) => (400, String::new()),
+        ("POST", "/api/v2/recall" | "/api/v2/room/recall") => ok(format!(
+            r#"{{"results":[{hit}],"next_cursor":"eyJ","warning":"these match keywords only"}}"#
+        )),
+        ("POST", "/api/v2/remember") => ok(format!(
+            r#"{{"id":"{HIT_ID}","embedding_queued":true,"embedding_written":false,"sent":{body}}}"#
+        )),
+        ("POST", "/api/v2/search") => ok(format!(
+            r#"{{"results":[{}]}}"#,
+            hit.replace(r#""score":0.5"#, r#""score":null"#)
+        )),
+        ("GET", "/api/v2/list") => ok(format!(r#"{{"memories":[{hit}]}}"#)),
+        ("GET", p) if p == format!("/api/v2/memory/{HIT_ID}") => ok(hit),
+        ("GET", "/api/v2/stats") => ok(r#"{"total_memories":1,"unique_tags":1,"db_size_bytes":9,
+            "hot":1,"warm":0,"cold":0,"cache_hits":0,"cache_misses":0}"#
+            .into()),
+        ("GET", "/api/v2/room/list") => ok(r#"{"rooms":[{"created_at":"2026-12-31T17:41:14Z",
+            "namespace":"default","room_id":"project:x","title":"T"}]}"#
+            .into()),
+        ("POST", "/api/v2/room/search") => ok(format!(
+            r#"{{"rooms":[{{"description":null,"matches":[{{"content":"c","id":"{HIT_ID}","score":0.01}}],
+            "memories":1,"room_id":"project:x","room_name":"T","score":0.01,"updated_at":null}}]}}"#
+        )),
+        ("POST", "/api/v2/room/stats") => ok(r#"{"memory_count":1,"room_id":"project:x"}"#.into()),
+        ("POST", "/api/v2/room/create") => ok(r#"{"created":true,"room_id":"new:room"}"#.into()),
+        ("POST", "/api/v2/room/remember") if room_exists => ok(hit),
+        ("POST", "/api/v2/room/remember") => (404, r#"{"error":"room_not_found"}"#.into()),
+        ("GET", "/api/v2/doc/get") => ok(r##"{"content":"# d","created_at":"2026-12-31T17:41:20Z",
+            "depth":0,"has_children":false,"id":"d1","metadata":{},"namespace":"default",
+            "parent_id":null,"path":"/d1/","slug":"raw-doc","sort_order":0,"tags":[],"title":"T",
+            "updated_at":"2026-12-31T17:41:20Z","version":1}"##
+            .into()),
+        ("GET", "/api/v2/doc/list") => ok(r#"{"documents":[{"created_at":"2026-12-31T17:41:20Z",
+            "id":"d1","namespace":"default","slug":"raw-doc","title":"T"}]}"#
+            .into()),
+        ("POST", "/api/v2/doc/delete") if body.contains(r#""id":"d1""#) => {
+            ok(r#"{"deleted":true,"id":"d1"}"#.into())
+        }
+        ("POST", "/api/v2/skill/list") if body.contains(r#""draft""#) => (400, String::new()),
+        ("POST", "/api/v2/skill/list") => {
+            ok(r#"{"count":0,"limit":50,"skills":[],"status":"approved","total":0}"#.into())
+        }
+        ("POST", "/api/v2/list" | "/api/v2/stats" | "/api/v2/doc/get" | "/api/v2/doc/list")
+        | ("GET", "/api/v2/memory")
+        | ("DELETE", "/api/v2/doc/delete") => (405, String::new()),
+        _ => (404, String::new()),
     }
 }
 
+/// Serve [`cloud_answer`] on loopback; the thread ends with the test process.
+/// A room exists once `/room/create` was called.
+fn start_cloud_stub() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind the cloud stub");
+    let port = listener.local_addr().expect("stub address").port();
+    std::thread::spawn(move || {
+        let mut room_exists = false;
+        for mut stream in listener.incoming().flatten() {
+            let Some((head, body)) = read_request(&mut stream) else {
+                continue;
+            };
+            let mut line = head.split_whitespace();
+            let (method, path) = (line.next().unwrap_or(""), line.next().unwrap_or(""));
+            let (status, answer) = cloud_answer(method, path, &body, room_exists);
+            room_exists |= path == "/api/v2/room/create";
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+    format!("http://127.0.0.1:{port}/api/v2")
+}
+
+fn cloud_run(home: &Path, base_url: &str, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_uteke"))
+        .args(args)
+        .env("UTEKE_HOME", home)
+        .env("UTEKE_NO_UPDATE_CHECK", "1")
+        .env("ORT_LIB_PATH", "/nonexistent/uteke-test/libonnxruntime.so")
+        .env("UTEKE_BASE_URL", base_url)
+        .env("UTEKE_CLOUD_TOKEN", "stub-token")
+        .stdin(Stdio::null())
+        .output()
+        .expect("run uteke")
+}
+
 #[test]
-fn the_main_commands_work_against_the_cloud_dialect() {
-    let cloud = CloudStub::start();
-    let cli = Cli::new("dialect");
-
-    let (ok, stdout, _) = cloud.run(&cli, &["remember", "Deploys run on tags", "--source", "ci"]);
-    assert!(ok && !stdout.contains("NOT written"), "{stdout}");
-    assert_eq!(cloud.sent("POST /api/v2/remember")[0]["source"], "ci");
-    let stored = cloud.json(&cli, &["remember", "--json", "--room", "demo:wire", "x"]);
-    assert_eq!(as_object_str(&stored, "room_id"), "demo:wire");
-    let missing = cloud.refused(&cli, &["remember", "--room", "demo:nope", "x"]);
-    assert!(missing.contains("uteke room create demo:nope"), "{missing}");
-
-    let listed = cloud.json(&cli, &["list", "--json", "--limit", "3", "--tag", "a b"]);
-    assert_eq!(as_object_str(&listed[0], "id"), STUB_ID);
-    let page = "GET /api/v2/list?limit=3&offset=0&tag=a+b";
-    assert_eq!(cloud.sent(page).len(), 1);
-    assert_eq!(cloud.json(&cli, &["get", "--json", STUB_ID])["id"], STUB_ID);
-    assert_eq!(cloud.json(&cli, &["stats", "--json"])["total_memories"], 7);
-    let found = cloud.json(&cli, &["search", "--json", "deploys"]);
-    assert_eq!(found[0]["memory"]["id"], STUB_ID);
-
-    let rooms = cloud.json(&cli, &["room", "list", "--json"]);
-    assert_eq!(rooms[0]["id"], "demo:wire");
-    let hits = cloud.json(&cli, &["room", "search", "deploys", "--json"]);
-    assert_eq!(hits[0]["matches"][0]["memory_id"], STUB_ID);
-    let (_, stats, _) = cloud.run(&cli, &["room", "stats", "demo:wire"]);
-    assert!(stats.contains("Memories: 1"), "{stats}");
-    assert!(
-        !stats.contains("Participants"),
-        "unknown is not zero: {stats}"
-    );
-    // No --limit means the whole room; Cloud would read 0 as 1.
-    let members = cloud.json(&cli, &["room", "recall", "demo:wire", "--json"]);
-    assert_eq!(members[0]["id"], STUB_ID);
-    let asked = cloud.sent("POST /api/v2/room/recall");
-    assert_eq!(asked[0]["limit"], 100);
-    let ranked = cloud.json(&cli, &["room", "recall", "demo:wire", "deploys", "--json"]);
-    assert_eq!(ranked[0]["memory"]["id"], STUB_ID);
-
-    let docs = cloud.json(&cli, &["doc", "list", "--json", "--limit", "5"]);
-    assert_eq!(docs[0]["slug"], "wire-guide");
-    assert!(docs[0].get("version").is_none(), "nothing is made up");
-    assert_eq!(
-        cloud.json(&cli, &["doc", "get", "wire-guide", "--json"])["version"],
-        3
-    );
-    let children = cloud.refused(&cli, &["doc", "children", "wire-guide"]);
-    assert!(children.contains("doc children"), "{children}");
-    cloud.json(&cli, &["doc", "delete", "wire-guide", "--json"]);
-    assert_eq!(cloud.sent("POST /api/v2/doc/delete").len(), 1);
-
-    cloud.json(&cli, &["skill", "list", "--status", "draft", "--json"]);
-    assert_eq!(
-        cloud.sent("POST /api/v2/skill/list")[0]["status"],
-        "pending_approval"
-    );
-    // The base works with and without the prefix, and doctor uses it too.
-    for base in ["", "/", "/api/v2/"] {
-        let out = cloud
-            .command(&cli, base, &["doctor", "--json"])
-            .output()
-            .unwrap();
-        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-        let target = as_object_str(&report, "target");
-        assert!(target.contains("library available"), "{base:?}: {target}");
+fn the_routed_commands_read_uteke_clouds_answers() {
+    let base = start_cloud_stub();
+    let dir = TempDir::new("cloud-shape");
+    let home = dir.path().join("home");
+    // Command, and a text its output must have.
+    let cases: &[(&[&str], &str)] = &[
+        (&["recall", "deploy"], HIT_ID),
+        (&["recall", "deploy", "--type", "memory"], HIT_ID),
+        (&["recall", "deploy", "--tags", "ops"], HIT_ID),
+        (
+            &["recall", "deploy", "--at", "2026-12-31T18:00:00Z"],
+            HIT_ID,
+        ),
+        (&["recall", "deploy", "--pack"], "\"memory_id\""),
+        (&["search", "deploy"], HIT_ID),
+        (&["list"], HIT_ID),
+        (&["get", HIT_ID], HIT_ID),
+        (&["stats"], "total_memories"),
+        (&["room", "list"], "\"id\": \"project:x\""),
+        (&["room", "search", "deploy"], HIT_ID),
+        (&["room", "stats", "project:x"], "memory_count"),
+        (&["room", "recall", "project:x", "deploy"], HIT_ID),
+        (&["room", "recall", "project:x"], HIT_ID),
+        (&["remember", "--room", "new:room", "a fact"], HIT_ID),
+        (&["doc", "get", "raw-doc"], "raw-doc"),
+        (&["doc", "list"], "raw-doc"),
+        (&["doc", "delete", "raw-doc"], "raw-doc"),
+        (&["skill", "list"], "approved"),
+        (&["skill", "list", "--status", "draft"], "skills"),
+    ];
+    for (args, want) in cases {
+        let mut args = args.to_vec();
+        args.insert(0, "--json");
+        let out = cloud_run(&home, &base, &args);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains(want),
+            "{args:?} must print {want}: {stdout} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    // What the remote did not do is an error, not a wrong answer.
+    let refused: &[(&[&str], &str)] = &[
+        (&["recall", "deploy", "--tags", "zoo"], "--tags"),
+        (&["search", "deploy", "--tags", "zoo"], "--tags"),
+        (&["recall", "deploy", "--type", "doc"], "--type doc"),
+        (
+            &["room", "recall", "project:x", "--author", "cto"],
+            "--author",
+        ),
+        (&["doc", "children", "raw-doc"], "doc children"),
+        // The hits do not show that these were dropped.
+        (&["recall", "deploy", "--strategy", "vector"], "--strategy"),
+        (&["recall", "deploy", "--enrich"], "--enrich"),
+        (&["recall", "deploy", "--explain"], "--explain"),
+        (&["list", "--at", "2026-01-01T00:00:00Z"], "--at"),
+        (
+            &["room", "recall", "project:x", "deploy", "--min", "0.5"],
+            "--min",
+        ),
+        (
+            &["remember", "--room", "new:room", "a fact", "--source", "ci"],
+            "--source",
+        ),
+    ];
+    for (args, want) in refused {
+        let out = cloud_run(&home, &base, args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains(want),
+            "{args:?} must be refused naming {want}: {stderr}"
+        );
     }
 }
 
+/// A flag of `remember` that has a wire field reaches the remote.
 #[test]
-fn a_failed_write_is_not_sent_again_under_the_other_method() {
-    let cloud = CloudStub::start();
-    let cli = Cli::new("no-retry");
-    // By id, the stub fails with a 500 instead of a 405.
-    let error = cloud.refused(&cli, &["doc", "delete", STUB_ID]);
-    assert!(error.contains("500"), "{error}");
-    assert_eq!(cloud.requests.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn a_cloud_recall_says_what_it_did_not_do() {
-    let cloud = CloudStub::start();
-    let cli = Cli::new("dialect-recall");
-
-    // Unified by default: Cloud has memories only, and says so on stderr.
-    let (ok, stdout, stderr) = cloud.run(&cli, &["recall", "deploys", "--json"]);
-    assert!(ok, "{stderr}");
-    let hits: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(hits[0]["memory_id"], STUB_ID);
-    assert_eq!(hits[0]["result_type"], "memory");
-    assert!(stderr.contains("documents were not searched"), "{stderr}");
-    assert!(stderr.contains("match keywords only"), "{stderr}");
-    // An empty pack looks the same on both servers; the note must not go missing.
-    let (_, _, stderr) = cloud.run(&cli, &["recall", "nothing", "--pack", "--json"]);
-    assert!(stderr.contains("documents were not searched"), "{stderr}");
-    // Memories only is what was asked: nothing to say.
-    let (_, stdout, stderr) = cloud.run(&cli, &["recall", "x", "--type", "memory", "--json"]);
-    assert!(stdout.contains(STUB_ID), "{stdout}");
-    assert!(!stderr.contains("documents"), "{stderr}");
-
-    let asked = cloud.sent("POST /api/v2/recall").len();
-    for flags in [
-        &["--type", "doc"][..],
-        &["--explain"],
-        &["--tags", "ops"],
-        &["--entity", "gateway"],
-        &["--strategy", "fts5"],
+fn remember_sends_every_field_it_was_given() {
+    let base = start_cloud_stub();
+    let dir = TempDir::new("cloud-remember");
+    let home = dir.path().join("home");
+    let args = [
+        "remember",
+        "--json",
+        "a fact",
+        "--source",
+        "ci",
+        "--source-type",
+        "tool",
+        "--author-type",
+        "human",
+        "--valid-from",
+        "2026-01-01T00:00:00Z",
+        "--valid-until",
+        "2027-01-01T00:00:00Z",
+        "--detect-contradiction",
+    ];
+    let out = cloud_run(&home, &base, &args);
+    let answer: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr)));
+    let sent = &answer["sent"];
+    for (field, want) in [
+        ("source", serde_json::json!("ci")),
+        ("source_type", serde_json::json!("tool")),
+        ("author_type", serde_json::json!("human")),
+        ("valid_from", serde_json::json!("2026-01-01T00:00:00Z")),
+        ("valid_until", serde_json::json!("2027-01-01T00:00:00Z")),
+        ("detect_contradiction", serde_json::json!(true)),
     ] {
-        let args = [&["recall", "deploys"], flags].concat();
-        let error = cloud.refused(&cli, &args);
-        assert!(error.contains("Uteke Cloud"), "{flags:?}: {error}");
+        assert_eq!(sent[field], want, "{field} in {sent}");
     }
-    assert!(
-        cloud
-            .refused(&cli, &["search", "deploys", "--tags", "ops"])
-            .contains("--tags")
-    );
-    assert_eq!(cloud.sent("POST /api/v2/recall").len(), asked);
 }
 
+/// What a Cloud answer leaves out is said on stderr, and the address works
+/// with and without the API path.
 #[test]
-fn the_hooks_read_the_cloud_dialect() {
-    let cloud = CloudStub::start();
-    let cli = Cli::new("dialect-hook");
-    std::fs::write(
-        cli.dir.path().join("home/uteke.toml"),
-        "[server]\nenabled = false\n[hooks]\nprompt_recall = true\n",
-    )
-    .unwrap();
-    let hook = |event: &str| {
-        let payload = serde_json::json!({
-            "cwd": "/work/gateway", "session_id": "s1",
-            "prompt": "how do deploys of the gateway run",
-        });
-        let mut child = cloud
-            .command(&cli, "/api/v2", &["hook-run", event, "--agent", "claude"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut stdin = child.stdin.take().unwrap();
-        stdin.write_all(payload.to_string().as_bytes()).unwrap();
-        drop(stdin);
-        String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
-    };
-    for event in ["session-start", "prompt", "prompt"] {
-        let context = hook(event);
-        assert!(context.contains("run on tags"), "{event}: {context:?}");
+fn a_cloud_recall_says_what_it_did_not_search() {
+    let base = start_cloud_stub();
+    let root = base.trim_end_matches("/api/v2");
+    let dir = TempDir::new("cloud-notes");
+    let home = dir.path().join("home");
+    for url in [root.to_string(), format!("{root}/"), format!("{base}/")] {
+        let out = cloud_run(&home, &url, &["recall", "deploy"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{url}: {stderr}");
+        assert!(stderr.contains("documents were not searched"), "{stderr}");
+        assert!(stderr.contains("these match keywords only"), "{stderr}");
     }
-    let asked = cloud.sent("POST /api/v2/recall");
-    assert_eq!(asked[1]["strict"], true);
-    // The first prompt's hit carried a memory_id, so the second excludes it.
-    assert!(asked[1].get("exclude_ids").is_none());
-    assert_eq!(asked[2]["exclude_ids"][0], STUB_ID);
+    let out = cloud_run(&home, &base, &["recall", "deploy", "--type", "memory"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("documents"), "{stderr}");
+}
+
+/// The per-prompt hook against Cloud: the first prompt gets the memory, the
+/// second one excludes what the session already saw.
+#[test]
+fn the_prompt_hook_shows_a_cloud_memory_once_per_session() {
+    let base = start_cloud_stub();
+    let dir = TempDir::new("cloud-prompt");
+    let home = dir.path().join("home");
+    std::fs::write(home.join("uteke.toml"), "[hooks]\nprompt_recall = true\n").unwrap();
+    let token = dir.path().join("token");
+    std::fs::write(&token, "stub-token\n").unwrap();
+    let bin = env!("CARGO_BIN_EXE_uteke");
+    let cmd =
+        wired_hook_command(bin, &base, token.to_str().unwrap()).replace("session-start", "prompt");
+    let payload = r#"{"session_id":"s1","prompt":"how do we deploy the service to production"}"#;
+    let first = run_hook_command(&cmd, &home, payload);
+    let second = run_hook_command(&cmd, &home, payload);
+    let text = |o: &Output| String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(
+        text(&first).contains("The deploy runs from a tag."),
+        "first prompt: {} hook.log: {}",
+        text(&first),
+        std::fs::read_to_string(home.join(".codecora/uteke/hook.log")).unwrap_or_default()
+    );
+    assert!(
+        !text(&second).contains("The deploy runs from a tag."),
+        "the second prompt must not repeat it: {}",
+        text(&second)
+    );
 }

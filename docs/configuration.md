@@ -57,10 +57,9 @@ backend = "usearch"
 ## Cloud Mode (#1791)
 
 With `UTEKE_BASE_URL` set, the CLI routes memory, room and document commands to a remote
-endpoint instead of the local store, authenticated with `UTEKE_CLOUD_TOKEN`. The value is
-the server's address with or without the API path (`https://uteke.app/api/v2` or
-`https://uteke.app` for Uteke Cloud). The same commands work against your own `uteke-serve`
-or against Uteke Cloud; the CLI translates where the two answer differently:
+endpoint (for Uteke Cloud, `https://uteke.app/api/v2`; the value works with or without `/api/v2`) instead of the local store, authenticated with
+`UTEKE_CLOUD_TOKEN`. The same commands work against your own `uteke-serve` or against
+Uteke Cloud; the CLI reads the answers of both:
 
 ```bash
 # Route memory/room/doc commands to Uteke Cloud
@@ -70,8 +69,16 @@ UTEKE_BASE_URL=https://uteke.app/api/v2 UTEKE_CLOUD_TOKEN=<token> uteke remember
 
 - **Routed commands**: `remember` (also with `--room`), `recall`, `search`, `list`, `get`,
   `stats`, `forget`, every `room` subcommand except `room consolidate`, and `doc`
-  `create`/`get`/`list`/`children`/`search`/`delete`.
-- **Not routed**: everything else (`dream`, `graph`, `capture`, `import`, …) refuses with a
+  `create`/`get`/`list`/`children`/`search`/`delete` (`doc children` on `uteke-serve` only).
+- **Filters**: Uteke Cloud recalls memories without the `--tags`, `--type doc` and `room recall --author` filters.
+  The CLI refuses an answer whose hits do not match the filter you gave.
+- **Refused on Uteke Cloud**, which has no such option: `recall --explain`, `--enrich` and any `--strategy` other
+  than `fusion`, `room recall --min` with a query, and `list --at`.
+- **What Uteke Cloud leaves out**: a plain `recall` finds memories only and says so on stderr (use `doc search` for
+  documents), and `room recall` without `--limit` returns at most 100 memories.
+- **`remember --room`** takes no `--source`, `--source-type`, `--author-type`, `--valid-from`, `--valid-until` or
+  `--detect-contradiction` on any remote; store the memory without `--room` and link it.
+- **Not routed**: everything else (`dream`, `graph`, `doctor`, `import`, …) refuses with a
   clear message instead of silently hitting the local store; running them against the wrong
   database would split the data (#1439 lesson applied to the cloud target).
 - **`--store` stays local-only**: passing it keeps the run local even when the env is set.
@@ -80,15 +87,6 @@ UTEKE_BASE_URL=https://uteke.app/api/v2 UTEKE_CLOUD_TOKEN=<token> uteke remember
   (401 and friends) always fails the command: nothing lands in the local store.
 - **Recall flags**: flags with no wire field on the remote (`--salience`, `--recency`,
   `--related`, `--depth`, `--where`) are refused with a message, not dropped silently (#1332).
-- **What Uteke Cloud does not have** is refused with a message, never answered as if it did:
-  - `recall --type doc` (use `doc search`), `--tags`, `--entity`, `--category`, `--explain`,
-    `--enrich` and any `--strategy` other than `fusion`;
-  - `search --tags`, `list --at` and `doc children`;
-  - `room recall --author` and `--min`.
-- **Differences on Uteke Cloud that still answer**: a plain `recall` finds memories only and
-  says so on stderr; `room recall` without `--limit` returns the newest 100 at most;
-  `remember --room` needs a room that exists (`room create`); `doc list` and `room stats` show
-  less, because Cloud sends less. A warning the server sends goes to stderr.
 - Env unset → behavior unchanged (local store).
 
 ## Server Mode

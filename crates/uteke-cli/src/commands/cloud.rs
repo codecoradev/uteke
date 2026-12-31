@@ -1,11 +1,10 @@
 //! Cloud mode (#1791): route memory/room/doc commands to a remote endpoint.
 //!
-//! `UTEKE_BASE_URL` set (with `UTEKE_CLOUD_TOKEN`) makes the CLI talk to a remote
-//! (`uteke-serve`, or Uteke Cloud with the CORE subset of
-//! `kontrak-core-cloud/02-daftar-core`) instead of opening the local store.
-//! Requests and parsing are those of the local server client in
-//! [`super::server`]; where Uteke Cloud differs (methods, wrapped answers),
-//! [`cloud_wire`] translates.
+//! `UTEKE_BASE_URL` set (with `UTEKE_CLOUD_TOKEN`) makes the CLI talk the same
+//! wire the `uteke-serve` API serves — the CORE subset uteke-cloud guarantees
+//! (`kontrak-core-cloud/02-daftar-core`) — instead of opening the local store.
+//! The endpoint speaks the same shapes (the contract pins them), so the local
+//! server client in [`super::server`] and this module share its helpers.
 //!
 //! Precedence: `--store` stays local-only — when it is passed, cloud mode is
 //! off for that invocation (explicit user intent, not a silent fallback).
@@ -45,7 +44,7 @@ pub(crate) enum CloudDecision {
 pub(crate) mod skill_cloud;
 
 #[path = "cloud_wire.rs"]
-pub(crate) mod cloud_wire;
+pub(crate) mod wire;
 
 pub(crate) struct CloudTarget {
     pub(crate) base_url: String,
@@ -193,8 +192,8 @@ fn parse_json_value(resp: reqwest::blocking::Response) -> Result<serde_json::Val
         return Err(format!("Cloud returned {status}: {body}"));
     }
     let data: serde_json::Value = resp.json().map_err(|e| format!("Parse error: {e}"))?;
-    // What the remote says about its own answer (keyword matches only, an
-    // ignored namespace) has no place in the parsed shapes.
+    // What the remote says about its own answer (keyword matches only) has no
+    // place in the parsed shapes.
     if let Some(warning) = data["warning"]
         .as_str()
         .and_then(uteke_core::namespace_deprecation::strip_deprecation)
@@ -204,27 +203,75 @@ fn parse_json_value(resp: reqwest::blocking::Response) -> Result<serde_json::Val
     Ok(data)
 }
 
-fn parse<T: serde::de::DeserializeOwned>(data: serde_json::Value) -> Result<T, String> {
-    serde_json::from_value(data).map_err(|e| format!("Parse error: {e}"))
+fn parse_response<T: serde::de::DeserializeOwned>(
+    resp: reqwest::blocking::Response,
+) -> Result<T, String> {
+    from_wire(parse_json_value(resp)?)
 }
 
 /// The most hits Uteke Cloud returns for one recall.
 const CLOUD_RECALL_MAX: usize = 100;
 
-/// Recall flags Uteke Cloud has no field for. It has one ranking, which is
-/// `fusion`.
-fn recall_flags_cloud_ignores(args: &super::recall::RecallArgs<'_>) -> Vec<&'static str> {
-    [
-        (!args.tags.is_empty(), "--tags"),
-        (args.entity.is_some(), "--entity"),
-        (args.category.is_some(), "--category"),
-        (args.strategy.is_some_and(|s| s != "fusion"), "--strategy"),
-        (args.enrich, "--enrich"),
-        (args.explain, "--explain"),
-    ]
-    .into_iter()
-    .filter_map(|(set, flag)| set.then_some(flag))
-    .collect()
+/// The names of the flags that were given.
+fn given<const N: usize>(flags: [(bool, &'static str); N]) -> Vec<&'static str> {
+    flags
+        .into_iter()
+        .filter_map(|(set, flag)| set.then_some(flag))
+        .collect()
+}
+
+/// A normalized answer (see [`wire`]) as the typed result.
+fn from_wire<T: serde::de::DeserializeOwned>(data: serde_json::Value) -> Result<T, String> {
+    serde_json::from_value(data).map_err(|e| format!("Parse error: {e}"))
+}
+
+/// `POST /room/remember`, creating the room when the remote does not do it
+/// itself: `uteke-serve` creates a missing room on write, Cloud answers 404
+/// `room_not_found`.
+fn room_remember(
+    client: &reqwest::blocking::Client,
+    base_url: &str,
+    room_id: &str,
+    body: &serde_json::Value,
+) -> Result<reqwest::blocking::Response, String> {
+    let post = |path: &str, body: &serde_json::Value| {
+        client
+            .post(format!("{base_url}{path}"))
+            .json(body)
+            .send()
+            .map_err(|e| format!("Cloud error: {e}"))
+    };
+    let resp = post("/room/remember", body)?;
+    if resp.status() != reqwest::StatusCode::NOT_FOUND {
+        return Ok(resp);
+    }
+    let text = resp.text().unwrap_or_default();
+    if !text.contains("room_not_found") {
+        return Err(format!("Cloud returned 404 Not Found: {text}"));
+    }
+    parse_json_value(post(
+        "/room/create",
+        &serde_json::json!({ "room_id": room_id }),
+    )?)?;
+    post("/room/remember", body)
+}
+
+/// The documents of a Cloud `/doc/list` answer, with the fields it carries.
+fn print_short_doc_list(docs: &serde_json::Value) {
+    let docs = docs.as_array().map(Vec::as_slice).unwrap_or_default();
+    println!("Documents");
+    println!("─────────────────────────────────────────────────────");
+    for d in docs {
+        let field = |key: &str| d[key].as_str().unwrap_or("");
+        println!(
+            "  {:<20} {:<30} {}",
+            output::char_prefix(field("slug"), 20),
+            output::char_prefix(field("title"), 30),
+            output::char_prefix(field("created_at"), 10),
+        );
+    }
+    println!();
+    println!("{} document(s)", docs.len());
 }
 
 fn strip_deprecation(data: &mut serde_json::Value) {
@@ -242,14 +289,14 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
     let command = &cli.command;
     if !routed(command) {
         return Err(format!(
-            "'{}' is not supported in cloud mode ({} set). \
+            "'{}' is not supported in cloud mode ({} set): the remote API has no wire for it. \
              Unset {} to run it against the local store.",
             command_name(command),
             BASE_URL_ENV,
             BASE_URL_ENV,
         ));
     }
-    let base_url = &cloud_wire::api_base(&target.base_url);
+    let base_url = &wire::api_base(&target.base_url);
     let client = build_client()?;
     let ns = cli.namespace.as_deref().unwrap_or("default");
 
@@ -279,17 +326,14 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
             };
             let resp = if let Some(room_id) = room {
                 // Sent nowhere, these would be lost without a word.
-                let lost: Vec<&str> = [
+                let lost = given([
                     (*detect_contradiction, "--detect-contradiction"),
                     (source.is_some(), "--source"),
                     (source_type.is_some(), "--source-type"),
                     (author_type.is_some(), "--author-type"),
                     (valid_from.is_some(), "--valid-from"),
                     (valid_until.is_some(), "--valid-until"),
-                ]
-                .into_iter()
-                .filter_map(|(set, flag)| set.then_some(flag))
-                .collect();
+                ]);
                 if !lost.is_empty() {
                     return Err(format!(
                         "remember flag(s) {} have no wire field together with --room; store the \
@@ -297,11 +341,9 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                         lost.join(", ")
                     ));
                 }
-                // A room write is `POST /room/remember` on the wire. `uteke-serve`
-                // creates a missing room, Uteke Cloud answers 404.
-                client
-                    .post(format!("{base_url}/room/remember"))
-                    .json(&serde_json::json!({
+                // A room write is `POST /room/remember` on the wire; the room
+                // is created when missing.
+                let body = serde_json::json!({
                         "room_id": room_id,
                         "content": content,
                         "tags": tags,
@@ -313,9 +355,8 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                             meta,
                         ),
                         "namespace": ns,
-                    }))
-                    .send()
-                    .map_err(|e| format!("Cloud error: {e}"))?
+                });
+                room_remember(&client, base_url, room_id, &body)?
             } else {
                 // `POST /remember` takes no `room` (#1439); the plain write
                 // carries the typed request shared with HTTP and MCP (#1343).
@@ -345,17 +386,8 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                     .send()
                     .map_err(|e| format!("Cloud error: {e}"))?
             };
-            let mut data = parse_json_value(resp).map_err(|e| match room {
-                Some(room_id) if e.contains("room_not_found") => format!(
-                    "Room '{room_id}' does not exist on the remote; nothing was stored. \
-                     Create it with `uteke room create {room_id}`."
-                ),
-                _ => e,
-            })?;
+            let mut data = parse_json_value(resp)?;
             strip_deprecation(&mut data);
-            if let Some(room_id) = room {
-                data["room_id"] = serde_json::json!(room_id);
-            }
             if cli.json {
                 println!("{data}");
             } else if let Some(room_id) = room {
@@ -365,8 +397,10 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                 );
             } else {
                 println!("\u{2713} Memory stored\n  ID: {}", data["id"]);
-                // Uteke Cloud embeds after it answers (`embedding_queued`).
-                if data["embedding_written"] == false && data["embedding_queued"] != true {
+                // Cloud embeds after it answered: queued is not failed.
+                if data["embedding_written"] == serde_json::Value::Bool(false)
+                    && data["embedding_queued"] != serde_json::Value::Bool(true)
+                {
                     println!(
                         "  \u{26a0} Embedding NOT written by the remote; it is keyword-searchable only."
                     );
@@ -387,19 +421,14 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                 ));
             }
             args.check_rendering()?;
-            if args.search_type == Some("doc") && cloud_wire::is_cloud(&client, base_url)? {
-                return Err(
-                    "recall --type doc: Uteke Cloud recalls memories only; use `uteke doc search` \
-                     for documents"
-                        .to_string(),
-                );
-            }
-            cloud_wire::refuse_on_cloud(
-                &client,
-                base_url,
-                "recall",
-                &recall_flags_cloud_ignores(&args),
-            )?;
+            // Cloud has one ranking (`fusion`) and drops these fields; its hits
+            // do not show it, so ask first.
+            let dropped = given([
+                (args.strategy.is_some_and(|s| s != "fusion"), "--strategy"),
+                (args.enrich, "--enrich"),
+                (args.explain, "--explain"),
+            ]);
+            wire::refuse_on_cloud(&client, base_url, "recall", &dropped)?;
             let input = args.input(Some(ns));
             let resp = client
                 .post(format!("{base_url}/recall"))
@@ -408,9 +437,9 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                 .map_err(|e| format!("Cloud error: {e}"))?;
             let data = parse_json_value(resp)?;
             if input.search_type.as_deref() == Some("all") {
-                let memories_only = match cloud_wire::recall_is_memories_only(&data) {
+                let memories_only = match wire::recall_is_memories_only(&data) {
                     Some(known) => known,
-                    None => cloud_wire::is_cloud(&client, base_url)?,
+                    None => wire::is_cloud(&client, base_url)?,
                 };
                 if memories_only {
                     eprintln!(
@@ -419,7 +448,15 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                     );
                 }
             }
-            let data = cloud_wire::recall(data, &input);
+            let data = wire::recall_answer(data, &input);
+            wire::Filters {
+                tags: args.tags,
+                entity: args.entity,
+                category: args.category,
+                documents_only: args.search_type == Some("doc"),
+                ..Default::default()
+            }
+            .check(data.get("selected").unwrap_or(&data))?;
             let output = super::server::shared_recall_output(data, &input)?;
             let min_score = match &output {
                 uteke_core::recall_exec::RecallOutput::Memories { min_score, .. } => *min_score,
@@ -430,9 +467,6 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
         Commands::Search {
             query, limit, tags, ..
         } => {
-            if !tags.is_empty() {
-                cloud_wire::refuse_on_cloud(&client, base_url, "search", &["--tags"])?;
-            }
             let resp = client
                 .post(format!("{base_url}/search"))
                 .json(&serde_json::json!({
@@ -443,8 +477,13 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                 }))
                 .send()
                 .map_err(|e| format!("Cloud error: {e}"))?;
-            let results = cloud_wire::search_results(parse_json_value(resp)?);
-            let results: Vec<uteke_core::SearchResult> = parse(results)?;
+            let data = wire::search_results(parse_json_value(resp)?);
+            wire::Filters {
+                tags,
+                ..Default::default()
+            }
+            .check(&data)?;
+            let results: Vec<uteke_core::SearchResult> = from_wire(data)?;
             if cli.json {
                 output::print_json(&results);
             } else {
@@ -478,19 +517,19 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                 ..uteke_core::ListInput::default()
             }
             .to_http_body();
+            if at.is_some() {
+                // Cloud lists current memories only and ignores the field.
+                wire::refuse_on_cloud(&client, base_url, "list", &["--at"])?;
+            }
             let url = format!("{base_url}/list");
-            let data = cloud_wire::send_or_other_method(client.post(&url).json(&body), || {
-                if at.is_some() {
-                    return Err(format!(
-                        "list --at: Uteke Cloud lists current memories only; use `uteke recall \
-                         --at`, or unset {BASE_URL_ENV} for the local store"
-                    ));
-                }
-                let page = [("limit", limit), ("offset", offset)];
-                let tag: Vec<_> = tag.iter().map(|t| ("tag", t)).collect();
-                cloud_wire::send(client.get(&url).query(&page).query(&tag))
-            })?;
-            let memories: Vec<uteke_core::Memory> = parse(cloud_wire::list(data, "memories"))?;
+            let mut query = vec![("limit", limit.to_string()), ("offset", offset.to_string())];
+            query.extend(tag.iter().map(|t| ("tag", t.clone())));
+            let resp = wire::send_or(
+                client.post(&url).json(&body),
+                client.get(&url).query(&query),
+            )?;
+            let memories: Vec<uteke_core::Memory> =
+                from_wire(wire::unwrap_list(parse_json_value(resp)?, "memories"))?;
             if cli.json {
                 output::print_json(&memories);
             } else {
@@ -498,13 +537,15 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
             }
         }
         Commands::Get { id } => {
-            // `GET /memory?id=` on uteke-serve, `GET /memory/{id}` on Cloud.
-            let url = format!("{base_url}/memory");
-            let data =
-                cloud_wire::send_or_other_method(client.get(&url).query(&[("id", id)]), || {
-                    cloud_wire::send(client.get(format!("{url}/{}", urlencoding::encode(id))))
-                })?;
-            let memory: uteke_core::Memory = parse(data)?;
+            // GET /memory takes a full UUID on the wire; a prefix gets a 400.
+            // Cloud takes the id in the path.
+            let resp = wire::send_or(
+                client
+                    .get(format!("{base_url}/memory"))
+                    .query(&[("id", id)]),
+                client.get(format!("{base_url}/memory/{}", urlencoding::encode(id))),
+            )?;
+            let memory = parse_response::<uteke_core::Memory>(resp)?;
             if cli.json {
                 output::print_json(&memory);
             } else {
@@ -512,12 +553,14 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
             }
         }
         Commands::Stats => {
-            let resp = client
-                .get(format!("{base_url}/stats"))
-                .query(&[("namespace", ns)])
-                .send()
-                .map_err(|e| format!("Cloud error: {e}"))?;
-            let stats: uteke_core::StoreStats = parse(parse_json_value(resp)?)?;
+            let url = format!("{base_url}/stats");
+            let resp = wire::send_or(
+                client
+                    .post(&url)
+                    .json(&serde_json::json!({ "namespace": ns })),
+                client.get(&url),
+            )?;
+            let stats = parse_response::<uteke_core::StoreStats>(resp)?;
             if cli.json {
                 output::print_json(&stats);
             } else {
@@ -717,7 +760,7 @@ fn run_room(
                 .query(&[("namespace", namespace)])
                 .send()
                 .map_err(|e| format!("Cloud error: {e}"))?;
-            let rooms: Vec<uteke_core::Room> = parse(cloud_wire::rooms(parse_json_value(resp)?))?;
+            let rooms: Vec<uteke_core::Room> = from_wire(wire::rooms(parse_json_value(resp)?))?;
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&rooms).unwrap());
             } else if rooms.is_empty() {
@@ -741,30 +784,36 @@ fn run_room(
                 .json(&serde_json::json!({ "room_id": room_id }))
                 .send()
                 .map_err(|e| format!("Cloud error: {e}"))?;
-            // Uteke Cloud counts memories only: print what the remote knows,
-            // never a zero for what it does not say.
-            let stats = parse_json_value(resp)?;
+            let data = parse_json_value(resp)?;
+            if data.get("participants").is_none() {
+                // Cloud answers the id and the count only; print what it said
+                // instead of filling in participants and dates.
+                if cli.json {
+                    output::print_json(&data);
+                } else {
+                    println!("Room: {}", data["room_id"].as_str().unwrap_or(room_id));
+                    println!("  Memories: {}", data["memory_count"]);
+                }
+                return Ok(());
+            }
+            let stats: uteke_core::RoomStats = from_wire(data)?;
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&stats).unwrap());
             } else {
-                let text = |key: &str| stats[key].as_str();
-                println!("Room: {}", text("room_id").unwrap_or(room_id));
-                if let Some(title) = text("title") {
+                println!("Room: {}", stats.room_id);
+                if let Some(title) = &stats.title {
                     println!("  Title: {title}");
                 }
-                println!("  Memories: {}", stats["memory_count"]);
-                if let Some(participants) = stats["participants"].as_array() {
-                    println!("  Participants: {}", participants.len());
-                    if !participants.is_empty() {
-                        let names: Vec<_> =
-                            participants.iter().filter_map(|p| p.as_str()).collect();
-                        println!("    {}", names.join(", "));
-                    }
+                println!("  Memories: {}", stats.memory_count);
+                println!("  Participants: {}", stats.participant_count);
+                if !stats.participants.is_empty() {
+                    println!("    {}", stats.participants.join(", "));
                 }
-                if let Some(created) = text("created_at") {
-                    println!("  Created: {}", created.get(..19).unwrap_or(created));
-                }
-                if let Some(last) = text("last_activity") {
+                println!(
+                    "  Created: {}",
+                    stats.created_at.get(..19).unwrap_or(&stats.created_at)
+                );
+                if let Some(last) = &stats.last_activity {
                     println!("  Last activity: {}", last.get(..19).unwrap_or(last));
                 }
             }
@@ -778,7 +827,7 @@ fn run_room(
                 "/room/search",
                 serde_json::json!({ "query": query, "limit": limit, "namespace": namespace }),
             )?;
-            let hits: Vec<uteke_core::RoomSearchHit> = parse(cloud_wire::room_hits(hits))?;
+            let hits: Vec<uteke_core::RoomSearchHit> = from_wire(wire::room_hits(hits))?;
             if cli.json {
                 output::print_json(&hits);
             } else {
@@ -794,17 +843,12 @@ fn run_room(
             min,
         } => {
             let effective_query = query.as_ref().or(query_flag.as_ref());
-            let mut ignored = Vec::new();
-            if author.is_some() {
-                ignored.push("--author");
-            }
             if min.is_some() && effective_query.is_some() {
-                ignored.push("--min");
+                wire::refuse_on_cloud(client, base_url, "room recall", &["--min"])?;
             }
-            cloud_wire::refuse_on_cloud(client, base_url, "room recall", &ignored)?;
-            // 0 means every memory; Uteke Cloud would read it as one and has a
-            // ceiling, so ask for that much and say so when it is reached.
-            let capped = *limit == 0 && cloud_wire::is_cloud(client, base_url)?;
+            // 0 means every memory; Cloud reads it as one and has a ceiling, so
+            // ask for that much and say so when it is reached.
+            let capped = *limit == 0 && wire::is_cloud(client, base_url)?;
             let limit = if capped { CLOUD_RECALL_MAX } else { *limit };
             let mut body = serde_json::json!({
                 "room_id": room_id,
@@ -817,15 +861,19 @@ fn run_room(
                     body["min_score"] = serde_json::json!(m);
                 }
             }
-            let data = post("/room/recall", body)?;
-            if capped && data["results"].as_array().map(Vec::len) == Some(limit) {
+            let data = wire::unwrap_list(post("/room/recall", body)?, "results");
+            if capped && data.as_array().map(Vec::len) == Some(limit) {
                 eprintln!(
                     "Note: Uteke Cloud returns at most {limit} memories of a room; there may be more."
                 );
             }
+            wire::Filters {
+                author: author.as_deref(),
+                ..Default::default()
+            }
+            .check(&data)?;
             if effective_query.is_some() {
-                let results: Vec<uteke_core::SearchResult> =
-                    parse(cloud_wire::search_results(data))?;
+                let results: Vec<uteke_core::SearchResult> = from_wire(wire::search_results(data))?;
                 if cli.json {
                     output::print_json(&results);
                 } else if results.is_empty() {
@@ -834,7 +882,8 @@ fn run_room(
                     output::print_room_semantic_human(room_id, &results);
                 }
             } else {
-                let memories: Vec<uteke_core::Memory> = parse(cloud_wire::list(data, "results"))?;
+                let memories: Vec<uteke_core::Memory> =
+                    serde_json::from_value(data).map_err(|e| format!("Parse error: {e}"))?;
                 if cli.json {
                     println!("{}", serde_json::to_string_pretty(&memories).unwrap());
                 } else if memories.is_empty() {
@@ -1109,16 +1158,16 @@ fn run_doc(
                 "slug"
             };
             let url = format!("{base_url}/doc/get");
-            let request = client
-                .post(&url)
-                .json(&serde_json::json!({ field_name: id_or_slug }));
-            let data = cloud_wire::send_or_other_method(request, || {
-                cloud_wire::send(client.get(&url).query(&[(field_name, id_or_slug)]))
-            })?;
+            let data = parse_json_value(wire::send_or(
+                client
+                    .post(&url)
+                    .json(&serde_json::json!({ field_name: id_or_slug })),
+                client.get(&url).query(&[(field_name, id_or_slug)]),
+            )?)?;
             if data.get("slug").is_none() {
                 return Err(format!("Document '{id_or_slug}' not found"));
             }
-            let doc: uteke_core::Document = parse(cloud_wire::document(data))?;
+            let doc: uteke_core::Document = from_wire(wire::document(data))?;
             if cli.json {
                 output::print_json(&doc);
             } else {
@@ -1150,16 +1199,25 @@ fn run_doc(
                 ));
             }
             let url = format!("{base_url}/doc/list");
-            let request = client.post(&url).json(&serde_json::json!({
-                "namespace": namespace.clone().or_else(|| cli.namespace.clone()),
-                "limit": limit
-            }));
-            let data = cloud_wire::send_or_other_method(request, || {
-                cloud_wire::send(client.get(&url).query(&[("limit", limit)]))
-            })?;
-            // Kept as JSON: Uteke Cloud lists no version, date of change or
-            // depth, and a made-up one would look real.
-            let docs: Vec<serde_json::Value> = parse(cloud_wire::list(data, "documents"))?;
+            let data = parse_json_value(wire::send_or(
+                client.post(&url).json(&serde_json::json!({
+                    "namespace": namespace.clone().or_else(|| cli.namespace.clone()),
+                    "limit": limit
+                })),
+                client.get(&url).query(&[("limit", limit)]),
+            )?)?;
+            let data = wire::unwrap_list(data, "documents");
+            if data[0].is_object() && data[0].get("version").is_none() {
+                // Cloud lists id, slug, title and the creation date, without a
+                // version or depth; print what it said.
+                if cli.json {
+                    output::print_json(&data);
+                } else {
+                    print_short_doc_list(&data);
+                }
+                return Ok(());
+            }
+            let docs: Vec<uteke_core::DocumentSummary> = from_wire(data)?;
             if cli.json {
                 output::print_json(&docs);
             } else if docs.is_empty() {
@@ -1168,21 +1226,18 @@ fn run_doc(
                 println!("Documents");
                 println!("─────────────────────────────────────────────────────");
                 for d in &docs {
-                    let text = |key: &str| d[key].as_str().unwrap_or("-");
-                    let version = d["version"]
-                        .as_i64()
-                        .map_or("-".to_string(), |v| format!("v{v}"));
-                    let depth_indicator = match d["depth"].as_u64() {
-                        Some(depth) if depth > 0 => {
-                            format!("  {}", "\u{203a}".repeat(depth as usize))
-                        }
-                        _ => String::new(),
+                    let depth_indicator = if d.depth > 0 {
+                        format!("  {}", "\u{203a}".repeat(d.depth as usize))
+                    } else {
+                        String::new()
                     };
                     println!(
-                        "  {:<20} {:<30} {version}  {}{depth_indicator}",
-                        output::char_prefix(text("slug"), 20),
-                        output::char_prefix(text("title"), 30),
-                        output::char_prefix(text("updated_at"), 10),
+                        "  {:<20} {:<30} v{}  {}{}",
+                        output::char_prefix(&d.slug, 20),
+                        output::char_prefix(&d.title, 30),
+                        d.version,
+                        output::char_prefix(&d.updated_at, 10),
+                        depth_indicator
                     );
                 }
                 println!();
@@ -1190,15 +1245,19 @@ fn run_doc(
             }
         }
         DocCommands::Children { parent, limit } => {
-            let request = client
+            let resp = client
                 .post(format!("{base_url}/doc/list"))
-                .json(&serde_json::json!({ "parent": parent, "limit": limit }));
-            let data = cloud_wire::send_or_other_method(request, || {
-                Err(format!(
-                    "'doc children' is not supported by Uteke Cloud: its document list has no \
-                     parent filter. Unset {BASE_URL_ENV} to run it against the local store."
-                ))
-            })?;
+                .json(&serde_json::json!({ "parent": parent, "limit": limit }))
+                .send()
+                .map_err(|e| format!("Cloud error: {e}"))?;
+            if resp.status() == reqwest::StatusCode::METHOD_NOT_ALLOWED {
+                // Cloud's GET /doc/list has no parent filter: it would list
+                // every document as a child.
+                return Err(format!(
+                    "'doc children' is not supported by this remote; unset {BASE_URL_ENV} for the local store"
+                ));
+            }
+            let data = parse_json_value(resp)?;
             let docs: Vec<uteke_core::DocumentSummary> =
                 serde_json::from_value(data).map_err(|e| format!("Parse error: {e}"))?;
             if cli.json {
@@ -1262,23 +1321,33 @@ fn run_doc(
         }
         DocCommands::Delete { id } => {
             let field_name = if looks_like_uuid(id) { "id" } else { "slug" };
-            let url = format!("{base_url}/doc/delete");
-            let request = client.delete(&url).query(&[(field_name, id)]);
-            let data = cloud_wire::send_or_other_method(request, || {
-                // Uteke Cloud deletes by id only.
-                let id = if field_name == "id" {
-                    serde_json::json!(id)
+            let resp = client
+                .delete(format!("{base_url}/doc/delete"))
+                .query(&[(field_name, id)])
+                .send()
+                .map_err(|e| format!("Cloud error: {e}"))?;
+            let data = if resp.status() == reqwest::StatusCode::METHOD_NOT_ALLOWED {
+                // Cloud deletes with POST and by id only.
+                let doc_id = if field_name == "id" {
+                    id.clone()
                 } else {
-                    let found = client
+                    let resp = client
                         .get(format!("{base_url}/doc/get"))
-                        .query(&[("slug", id)]);
-                    parse_json_value(cloud_wire::send(found)?)?["id"].take()
+                        .query(&[("slug", id)])
+                        .send()
+                        .map_err(|e| format!("Cloud error: {e}"))?;
+                    let doc = parse_json_value(resp)?;
+                    doc["id"]
+                        .as_str()
+                        .ok_or_else(|| format!("Document not found: {id}"))?
+                        .to_string()
                 };
-                cloud_wire::send(client.post(&url).json(&serde_json::json!({ "id": id })))
-            })?;
+                post("/doc/delete", serde_json::json!({ "id": doc_id }))?
+            } else {
+                parse_json_value(resp)?
+            };
             let deleted = data["deleted"].as_bool().unwrap_or(false);
-            // Uteke Cloud does not say how many it removed.
-            let subtree_size = data["subtree_size"].as_u64();
+            let subtree_size = data["subtree_size"].as_u64().unwrap_or(1);
             if !deleted {
                 return Err(format!("Document not found: {id}"));
             }
@@ -1289,14 +1358,14 @@ fn run_doc(
                 );
             } else {
                 println!("\u{2713} Document deleted: {id}");
-                if let Some(size) = subtree_size.filter(|n| *n > 1) {
-                    println!("  {size} document(s) removed (cascade)");
+                if subtree_size > 1 {
+                    println!("  {subtree_size} document(s) removed (cascade)");
                 }
             }
         }
         _ => {
             return Err(format!(
-                "'doc {}' is not supported in cloud mode ({} set). Unset {} for the local store.",
+                "'doc {}' is not supported in cloud mode ({} set): the remote API has no wire for it. Unset {} for the local store.",
                 command_name_doc(command),
                 BASE_URL_ENV,
                 BASE_URL_ENV,
@@ -1329,18 +1398,12 @@ fn command_name_doc(command: &DocCommands) -> &'static str {
         DocCommands::Children { .. } => "children",
         DocCommands::Search { .. } => "search",
         DocCommands::Delete { .. } => "delete",
-        DocCommands::Move { .. } => "move",
-        DocCommands::Breadcrumbs { .. } => "breadcrumbs",
-        DocCommands::Descendants { .. } => "descendants",
-        DocCommands::Similar { .. } => "similar",
-        DocCommands::Duplicates { .. } => "duplicates",
-        DocCommands::Update { .. } => "update",
-        DocCommands::Export { .. } => "export",
+        _ => "operation",
     }
 }
 
 /// Route a read-only skill operation to the cloud (#804 fase 2). The wire is
-/// `POST /skill/{search,list,show,similar}` — the REMOTE read-only
+/// `POST /skill/{search,list,show,similar}` under the API base — the REMOTE read-only
 /// shapes `uteke_core::skill_remote` pins, which the OSS server serves and a
 /// cloud endpoint implements identically. `index`, `approve` and `record`
 /// never reach here: they run locally ([`runs_locally`]) because the local
@@ -1389,24 +1452,16 @@ fn run_skill(
             super::skill::cloud_print_lines(super::skill::cloud_render_hits(&hits));
         }
         SkillCommands::List { status, limit } => {
-            // A version waiting for review is `draft` here, `pending_approval`
-            // in Uteke Cloud's filter.
+            // A version waiting for review is `draft` here, `pending_approval` in
+            // Cloud's filter.
             let filter = match status.as_deref() {
-                Some("draft") if cloud_wire::is_cloud(client, base_url)? => {
-                    Some("pending_approval")
-                }
+                Some("draft") if wire::is_cloud(client, base_url)? => Some("pending_approval"),
                 other => other,
             };
             let data = post(
                 "/skill/list",
                 serde_json::json!({ "status": filter, "limit": limit }),
             )?;
-            if status.is_none() && data["status"] == "approved" {
-                eprintln!(
-                    "Note: Uteke Cloud lists approved skills only; `--status draft` shows the \
-                     ones waiting for review."
-                );
-            }
             if cli.json {
                 println!("{data}");
                 return Ok(());
@@ -1567,7 +1622,7 @@ fn print_remote_show(d: &uteke_core::skill_remote::SkillRemoteDetail) {
 }
 
 /// One `Target:` line for `uteke doctor` (#804 fase 2): what this CLI talks
-/// to. `GET /api/v2/stats` is a CORE read, so a 200 identifies a live Uteke
+/// to. `GET /stats` is a CORE read, so a 200 identifies a live Uteke
 /// API endpoint; anything else is reported, never silently ignored.
 pub(crate) fn target_notice(store_override: Option<&str>) -> String {
     let local = || {
@@ -1594,11 +1649,11 @@ pub(crate) fn target_notice(store_override: Option<&str>) -> String {
     }
 }
 
-/// Probe `GET /stats` (200 = a live Uteke API endpoint).
+/// Probe `{base}/stats` (200 = a live Uteke API endpoint).
 fn probe_stats(base_url: &str) -> Result<(), String> {
     let client = build_client()?;
     let resp = client
-        .get(format!("{}/stats", cloud_wire::api_base(base_url)))
+        .get(format!("{}/stats", wire::api_base(base_url)))
         .send()
         .map_err(|e| format!("{e}"))?;
     let status = resp.status();
