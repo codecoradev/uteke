@@ -298,7 +298,7 @@ Before tagging:
    - `docs/integrations/hermes.md` — plugin changes if applicable
 3. **MCP tools MUST be in sync with API server endpoints** — no exceptions:
    - Every API endpoint must have a corresponding MCP tool
-   - `crates/uteke-mcp/src/lib.rs` tool list must match server routes
+   - `TOOLS` in `crates/uteke-mcp/src/tools/mod.rs` must match server routes
    - Run `cargo test --workspace` to verify both compile and pass
 4. Version bumped in `Cargo.toml` + inter-crate deps + `plugin.yaml`
 5. develop → main merged via PR

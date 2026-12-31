@@ -86,6 +86,9 @@
 
 ### Changed
 
+- **Each MCP tool is declared in one place (#1755)** - `uteke-mcp` has one table with a row per tool: name, schema,
+  handler, whether a read-only token may use it, whether its result is fenced. The code is split by tool family.
+  The tool list, schemas and results are unchanged, and now pinned by a test.
 - **The skill read routes are CORE (contract Amendment 5)**: `POST /skill/search`, `/skill/list`,
   `/skill/show` and `/skill/similar` and the MCP tools `uteke_skill_search`, `uteke_skill_list`,
   `uteke_skill_show` and `uteke_skill_similar` moved from LAB to CORE on the owner's order of
