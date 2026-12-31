@@ -68,6 +68,11 @@
 
 ### Fixed
 
+- **A list in `SKILL.md` frontmatter is read (#1894)** - `allowed-tools:` followed by `- Read` lines was
+  refused at the column of the key ("frontmatter line is not 'key: value'") and lost without a word when
+  indented. Both forms are now the value of the key, joined with `, `. `uteke skill lint` warns
+  (`nested-block-skipped`) when it skips a nested block other than `metadata`, and refuses a list as `name`,
+  `description` or `compatibility` (`list-not-text`).
 - **Age no longer buries the best match in recall (#1878)** - the salience and recency boosts added up to 0.1
   each to every score, but a `fusion` score is at most about 0.044, so a memory a few weeks old could rank
   below unrelated newer ones. Each boost is now a share of the score itself: the default weight of 0.1 adds at
