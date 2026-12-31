@@ -150,7 +150,7 @@ mod filtered_page_tests {
         Ok((0u32..100).skip(off).take(lim).collect())
     }
     fn keep(n: &u32) -> bool {
-        n % 7 == 0
+        n.is_multiple_of(7)
     }
 
     #[test]

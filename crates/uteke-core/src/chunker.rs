@@ -9,8 +9,7 @@
 
 /// Floor-clamp an index to the nearest valid UTF-8 char boundary at or before `idx`.
 ///
-/// Polyfill for `str::floor_char_boundary` (stabilized in Rust 1.91.0).
-/// We support MSRV 1.85.0, so we can't use the std method yet.
+/// Same as `str::floor_char_boundary` (in std since Rust 1.91.0).
 fn floor_char_boundary(s: &str, mut idx: usize) -> usize {
     if idx >= s.len() {
         return s.len();

@@ -251,13 +251,12 @@ fn serialize_embedding(embedding: &[f32]) -> Vec<u8> {
 
 /// Deserialize little-endian bytes back to Vec<f32>.
 fn deserialize_embedding(blob: &[u8]) -> Option<Vec<f32>> {
-    if blob.len() % 4 != 0 {
+    if !blob.len().is_multiple_of(4) {
         return None;
     }
     let mut result = Vec::with_capacity(blob.len() / 4);
-    for chunk in blob.chunks_exact(4) {
-        let bytes: [u8; 4] = chunk.try_into().ok()?;
-        result.push(f32::from_le_bytes(bytes));
+    for chunk in blob.as_chunks::<4>().0 {
+        result.push(f32::from_le_bytes(*chunk));
     }
     Some(result)
 }

@@ -39,7 +39,7 @@ semantic embeddings work with no extra setup; verify with `uteke doctor`.
 
 ## Install via Cargo
 
-If you have [Rust](https://rustup.rs) 1.85+ installed:
+If you have [Rust](https://rustup.rs) 1.92+ installed:
 
 ```bash
 cargo install --git https://github.com/codecoradev/uteke
