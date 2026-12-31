@@ -28,9 +28,13 @@
   <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
+<!-- true-at: v0.24.0 benchmarks/longmemeval/receipts/v0.24.0-default-500q/summary.json -->
+
 ---
 
 ## Quick start
+
+<!-- true-at: v0.24.2 crates/uteke-core/src/embed/engine.rs -->
 
 ```bash
 # Install (macOS Apple Silicon, Linux; Windows: see below)
@@ -80,6 +84,9 @@ Rather not run anything locally? **[Uteke Cloud](https://uteke.app/?utm_source=g
 ---
 
 ## Benchmarks
+
+<!-- true-at: v0.24.0 benchmarks/longmemeval/receipts/v0.24.0-default-500q/summary.json -->
+<!-- true-at: v0.24.0 benchmarks/longmemeval/COMPARISON.md -->
 
 [LongMemEval-S](https://arxiv.org/abs/2410.10813) (ICLR 2025) hides the facts an agent needs across ~115 chat sessions per question and checks whether retrieval finds them. 500 hand-curated questions, five memory abilities. Uteke runs the full suite with **zero LLM calls in the retrieval path**: local embeddings, one CPU, deterministic.
 
@@ -151,6 +158,10 @@ Every question's evidence lands in the top 50 (zero misses). What's left is orde
 ---
 
 ## Why Uteke
+
+<!-- true-at: v0.24.0 benchmarks/longmemeval/receipts/v0.24.0-default-500q/summary.json -->
+<!-- true-at: v0.17.0 benchmarks/internal/RESULTS.md -->
+<!-- true-at: v0.24.2 crates/uteke-core/src/embed/engine.rs -->
 
 On Monday you tell your agent how you deploy. By Thursday it has no idea. Every session starts from zero, and every agent keeps its own half-memory.
 
@@ -230,6 +241,8 @@ Author attribution on every memory; cross-agent recall without manual sync. 📖
 ---
 
 ## Features
+
+<!-- true-at: b4b6d25 crates/uteke-core/src/memory/vector.rs -->
 
 | Memory | Search | Integrations | Privacy & operations |
 |---|---|---|---|
@@ -358,6 +371,9 @@ docker run -d -p 127.0.0.1:8767:8767 -v uteke-data:/data codecoradev/uteke:lates
 ---
 
 ## FAQ
+
+<!-- true-at: v0.24.2 crates/uteke-core/src/embed/engine.rs -->
+<!-- true-at: v0.17.0 benchmarks/internal/RESULTS.md -->
 
 <details>
 <summary><strong>"Fully offline", but there's a Uteke Cloud?</strong></summary>

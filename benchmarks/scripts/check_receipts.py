@@ -18,6 +18,10 @@ Checks, from the repository root:
    the badge and the strict figure of all 500 questions equal the summary of the
    newest receipt, in README.md and README.id.md (#1889). So a new receipt fails
    here until both files carry its numbers.
+5. Every section of the two READMEs that publishes a measured number carries a
+   `true-at` stamp (#1889, see `benchmarks/RECEIPTS.md`): the release or commit
+   the number is true at, and the file that proves it, which must exist. A stamp
+   that names a LongMemEval receipt must name the newest one.
 
 Standard library only. Exit status 1 with one line per problem.
 """
@@ -134,6 +138,35 @@ def check_published(name, text, summary, run, problems):
             problems.append(f"{name}: {label} says {shown}%, {run}/summary.json says {expected}%: update {name}")
 
 
+STAMP = re.compile(r"<!-- true-at: (\S+) (\S+) -->")
+# What we measure and quote: percentages, times, sizes, "N times" and "N x".
+MEASURED = re.compile(r"\d%|~\d+ ?(?:ms|MB|GB)\b|~\d+(?:x|×)")
+
+
+def check_stamps(name, text, run, problems):
+    """Every section with a measured number says where and when it is true."""
+    # Links and image addresses are not copy (`98.2%25` in a badge).
+    parts = re.split(r"^(?=## )", text, flags=re.M)
+    for part in parts:
+        title = part.split("\n", 1)[0].lstrip("# ") if part.startswith("## ") else "the header"
+        copy = re.sub(r"https?://\S+", "", part)
+        if MEASURED.search(copy) and not STAMP.search(part):
+            problems.append(
+                f"{name}: '{title}' publishes a measured number without a "
+                f"`<!-- true-at: <release or commit> <file> -->` stamp (benchmarks/RECEIPTS.md)"
+            )
+    if text.count("true-at:") != len(STAMP.findall(text)):
+        problems.append(f"{name}: a true-at stamp is not of the form `<!-- true-at: <release or commit> <file> -->`")
+    for ref, path in STAMP.findall(text):
+        if not re.fullmatch(r"v\d+\.\d+\.\d+|[0-9a-f]{7,40}", ref):
+            problems.append(f"{name}: stamp '{ref} {path}': '{ref}' is not a release (v1.2.3) or a commit")
+        if not (ROOT / path).exists():
+            problems.append(f"{name}: stamp '{ref} {path}': the file does not exist")
+        receipt = re.match(r"(benchmarks/longmemeval/receipts/(v[\d.]+)-[^/]+)", path)
+        if receipt and run and (receipt.group(1) != run or receipt.group(2) != ref):
+            problems.append(f"{name}: stamp '{ref} {path}': the newest run is {run}")
+
+
 def newest_run(names):
     """The LongMemEval receipt of the highest release (`vX.Y.Z-...`)."""
     versions = {}
@@ -183,6 +216,8 @@ def main():
         summary = json.loads((ROOT / run / "summary.json").read_text())
         for name in ("README.md", "README.id.md"):
             check_published(name, (ROOT / name).read_text(), summary, run, problems)
+    for name in ("README.md", "README.id.md"):
+        check_stamps(name, (ROOT / name).read_text(), run, problems)
 
     for p in problems:
         print(f"::error::{p}" if len(sys.argv) > 1 and sys.argv[1] == "--github" else f"error: {p}")

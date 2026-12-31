@@ -1517,6 +1517,26 @@ mod tests {
         }
     }
 
+    /// The READMEs say the vecq file is about a third of the usearch one.
+    #[test]
+    #[cfg(all(feature = "usearch", feature = "vecq"))]
+    fn a_vecq_file_is_about_a_third_of_a_usearch_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let size = |backend: VectorBackend| {
+            let path = dir.path().join(format!("idx.{}", index_ext_for(backend)));
+            let mut idx = VectorIndex::with_backend(backend, 768).unwrap();
+            idx.path = Some(path.clone());
+            let items: Vec<(String, Vec<f32>)> = (0..500)
+                .map(|i| (format!("mem-{i}"), make_vec(768, i)))
+                .collect();
+            idx.build(&items).unwrap();
+            idx.save().unwrap();
+            std::fs::metadata(&path).unwrap().len() as f64
+        };
+        let ratio = size(VectorBackend::Usearch) / size(VectorBackend::Vecq);
+        assert!((2.5..3.5).contains(&ratio), "{ratio:.2} times smaller");
+    }
+
     // ── #1325: index file / .keys sidecar consistency ──────────────────────
 
     fn compiled_backends() -> Vec<VectorBackend> {

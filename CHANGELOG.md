@@ -148,6 +148,9 @@
 
 ### Docs
 
+- **Every measured number in the READMEs says where it is proven (#1889)** - a section with a benchmark, time or
+  size carries a `true-at` stamp: the release or commit, and the file that proves it. CI fails without one. The
+  "~3x smaller" of the vecq index had no proof in the repository and is now a test.
 - **The LongMemEval comparison chart and table are on the 470 answerable questions, with both metrics** -
   the README (English and Indonesian) chart, drawn by the new `benchmarks/longmemeval/scripts/make_comparison_chart.mjs`,
   shows any@5 and strict@5 for Uteke (98.3% / 87.9%), MemPalace raw (96.6% / 85.7%) and the BM25
