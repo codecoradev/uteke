@@ -36,6 +36,8 @@ pub mod skill_remote;
 mod skill_remote_tests;
 pub use embedder_handle::EmbedderHandle;
 pub use embedding::EmbeddingWarmer;
+#[cfg(test)]
+mod boost_reorder_bench;
 pub mod embedding_config;
 #[cfg(test)]
 mod engine_settings_tests;
@@ -71,6 +73,7 @@ mod privacy_field_tests;
 #[cfg(test)]
 mod privacy_write_tests;
 pub mod private_file;
+mod rank_sum;
 #[cfg(test)]
 mod recall_boost_tests;
 mod redaction_flags;
@@ -2544,11 +2547,7 @@ impl Uteke {
             )
             .collect();
 
-        results.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        sort_doc_hits(&mut results);
         results.truncate(limit);
 
         Ok(results)
@@ -2631,11 +2630,7 @@ impl Uteke {
         }
 
         let mut results: Vec<DocumentSearchResult> = fused.into_values().collect();
-        results.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        sort_doc_hits(&mut results);
         results.truncate(limit);
 
         Ok(results)
@@ -2904,8 +2899,7 @@ impl Uteke {
         };
 
         // 3. RRF merge — score by rank across both result sets
-        let mut rrf_scores: std::collections::HashMap<String, f64> =
-            std::collections::HashMap::new();
+        let mut rrf_scores = crate::rank_sum::RankSum::default();
         let mut mem_map: std::collections::HashMap<String, SearchResult> =
             std::collections::HashMap::new();
         let mut doc_map: std::collections::HashMap<String, DocumentSearchResult> =
@@ -2914,20 +2908,19 @@ impl Uteke {
         for (rank, sr) in mem_results.iter().enumerate() {
             let key = format!("mem:{}", sr.memory.id);
             let rrf = 1.0 / (RRF_K as f64 + rank as f64 + 1.0);
-            *rrf_scores.entry(key.clone()).or_default() += rrf;
+            rrf_scores.add(&key, rrf);
             mem_map.insert(key, sr.clone());
         }
 
         for (rank, dr) in doc_results.iter().enumerate() {
             let key = format!("doc:{}", dr.document.id);
             let rrf = 1.0 / (RRF_K as f64 + rank as f64 + 1.0);
-            *rrf_scores.entry(key.clone()).or_default() += rrf;
+            rrf_scores.add(&key, rrf);
             doc_map.insert(key, dr.clone());
         }
 
         // 4. Sort by RRF score descending, take top `limit`
-        let mut scored: Vec<(String, f64)> = rrf_scores.into_iter().collect();
-        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        let scored = rrf_scores.into_ranked();
 
         // RRF decides the ORDER; it must not decide the reported score. Normalizing the
         // RRF sum yields (k+1)/(k+1+rank) — a pure function of rank, identical for every
@@ -3098,6 +3091,17 @@ impl Uteke {
         }
         Ok(slugs)
     }
+}
+
+/// Best score first; equal scores by slug. The lists come out of a hash map, so
+/// without a tie-break the same search would answer in another order each time.
+fn sort_doc_hits(hits: &mut [DocumentSearchResult]) {
+    hits.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.document.slug.cmp(&b.document.slug))
+            .then_with(|| a.document.id.cmp(&b.document.id))
+    });
 }
 
 /// Graph visualization data (#408).

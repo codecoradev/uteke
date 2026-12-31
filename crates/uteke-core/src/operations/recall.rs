@@ -590,8 +590,7 @@ impl crate::Uteke {
         };
 
         // RRF merge
-        let mut rrf_scores: std::collections::HashMap<String, f64> =
-            std::collections::HashMap::new();
+        let mut rrf_scores = crate::rank_sum::RankSum::default();
         let mut memories: std::collections::HashMap<String, Memory> =
             std::collections::HashMap::new();
 
@@ -605,7 +604,7 @@ impl crate::Uteke {
         // Score vector results by rank
         for (rank, sr) in vector_results.iter().enumerate() {
             let rrf = 1.0 / (RRF_K as f64 + rank as f64 + 1.0);
-            *rrf_scores.entry(sr.memory.id.clone()).or_default() += rrf;
+            rrf_scores.add(&sr.memory.id, rrf);
             memories
                 .entry(sr.memory.id.clone())
                 .or_insert_with(|| sr.memory.clone());
@@ -628,7 +627,7 @@ impl crate::Uteke {
                 }
             }
             let rrf = 1.0 / (RRF_K as f64 + rank as f64 + 1.0);
-            *rrf_scores.entry(memory.id.clone()).or_default() += rrf;
+            rrf_scores.add(&memory.id, rrf);
             memories
                 .entry(memory.id.clone())
                 .or_insert_with(|| memory.clone());
@@ -643,8 +642,7 @@ impl crate::Uteke {
         // #719: Jaccard token reranking boost (post-RRF, additive).
         // Measures query-content token overlap as an orthogonal signal
         // to BM25 (IDF-weighted) and vector cosine (semantic).
-        let mut scored: Vec<(String, f64)> = rrf_scores.into_iter().collect();
-        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        let scored = rrf_scores.into_ranked();
 
         let mut results: Vec<SearchResult> = scored
             .into_iter()
