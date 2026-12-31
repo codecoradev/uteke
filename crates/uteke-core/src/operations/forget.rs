@@ -73,8 +73,12 @@ impl crate::Uteke {
     /// When `soft_delete_only` is enabled (default), this replaces `forget()`.
     /// The memory is marked deprecated but remains in the database,
     /// hidden from recall, and restorable via `promote()`.
+    ///
+    /// The reason outlives the memory on the row and in the audit log, so it
+    /// goes through the privacy filter first, as a tombstone's does (#1881).
     pub fn soft_forget(&self, id: &str, reason: &str) -> Result<(), Error> {
-        self.store.deprecate_with_reason(id, reason)?;
+        let reason = self.privacy_config.mask_note(reason);
+        self.store.deprecate_with_reason(id, &reason)?;
         // Remove from vector index so it doesn't appear in recall.
         let mut index = self
             .index
@@ -154,7 +158,9 @@ impl crate::Uteke {
     ) -> Result<BulkDeleteResult, Error> {
         if self.lifecycle_config.soft_delete_only {
             let ids = self.store.find_ids_by_tag(tag, namespace)?;
-            let reason = format!("bulk forget by tag='{tag}' — soft-delete via lifecycle config");
+            let reason = self.privacy_config.mask_note(&format!(
+                "bulk forget by tag='{tag}' — soft-delete via lifecycle config"
+            ));
             let count = self.store.deprecate_by_ids(&ids, &reason)?;
             let mut index = self
                 .index

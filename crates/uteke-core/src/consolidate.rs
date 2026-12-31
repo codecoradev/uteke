@@ -2,8 +2,14 @@
 
 use crate::error::Error;
 use crate::index_sync::{self, SyncPolicy};
-use crate::memory::types::{ContradictionResult, DEFAULT_NAMESPACE};
+use crate::memory::types::{ContradictionResult, DEFAULT_NAMESPACE, Memory};
 use crate::operations::RememberOutcome;
+
+/// The most neighbours of one memory [`crate::Uteke::find_duplicates`] looks at.
+const MAX_NEIGHBOURS: usize = 512;
+
+/// The most pairs one memory opens; the next run finds the rest.
+const MAX_PAIRS: usize = 4;
 
 impl crate::Uteke {
     /// Check for contradictions when storing a new memory.
@@ -176,7 +182,8 @@ impl crate::Uteke {
         Ok((outcome, contradiction))
     }
 
-    /// Find near-duplicate memory pairs (similarity > threshold).
+    /// Find near-duplicate memory pairs (similarity > threshold), each pair
+    /// inside one namespace.
     /// Uses the HNSW vector index for approximate search — O(n·k) instead of O(n²).
     pub fn find_duplicates(
         &self,
@@ -193,6 +200,9 @@ impl crate::Uteke {
             .read()
             .map_err(|_| Error::lock("index read lock during find_duplicates"))?;
 
+        // `load_all` returns live memories only.
+        let live: std::collections::HashMap<&str, &Memory> =
+            memories.iter().map(|m| (m.id.as_str(), m)).collect();
         let mut seen = std::collections::HashSet::new();
         let mut pairs = Vec::new();
 
@@ -201,37 +211,49 @@ impl crate::Uteke {
                 continue;
             }
 
-            // Search for top-2 nearest neighbors (first result may be self)
-            let candidates = index.search(&memory.embedding, 5, 50);
-
-            for (candidate_id, distance) in &candidates {
-                if candidate_id == &memory.id {
-                    continue;
+            // The index holds every namespace, and document chunks: only a live
+            // memory of the same namespace is a duplicate of this one, so a
+            // scoped run never pairs (or merges) across the boundary (#1879).
+            // Foreign hits can fill a small window: widen it until there are
+            // enough, or a hit is under the threshold.
+            let mut k = 8;
+            let candidates = loop {
+                let hits = index.search(&memory.embedding, k, 50);
+                let done = hits.len() < k || hits.last().is_none_or(|(_, d)| 1.0 - d <= threshold);
+                let own: Vec<_> = hits
+                    .iter()
+                    .filter(|(id, d)| id != &memory.id && 1.0 - d > threshold)
+                    .filter_map(|(id, d)| Some((*live.get(id.as_str())?, *d)))
+                    .filter(|(m, _)| m.namespace == memory.namespace)
+                    .take(MAX_PAIRS)
+                    .collect();
+                if done || own.len() == MAX_PAIRS || k >= MAX_NEIGHBOURS {
+                    if !done && own.is_empty() {
+                        tracing::warn!(
+                            "{}: over {MAX_NEIGHBOURS} near-identical entries of other \
+                             namespaces; a duplicate in its own may be missed",
+                            memory.id
+                        );
+                    }
+                    break own;
                 }
+                k *= 4;
+            };
+
+            for (candidate, distance) in candidates {
                 let sim = 1.0 - distance;
-                if sim <= threshold {
-                    continue;
-                }
-
                 // Canonical pair ordering to avoid duplicates
-                let (id_a, id_b) = if memory.id < *candidate_id {
-                    (memory.id.clone(), candidate_id.clone())
+                let (id_a, id_b) = if memory.id < candidate.id {
+                    (memory.id.clone(), candidate.id.clone())
                 } else {
-                    (candidate_id.clone(), memory.id.clone())
+                    (candidate.id.clone(), memory.id.clone())
                 };
                 let pair_key = format!("{id_a}:{id_b}");
                 if seen.contains(&pair_key) {
                     continue;
                 }
 
-                // Fetch candidate content for preview
-                let content_b = self
-                    .store
-                    .get_by_id(candidate_id)
-                    .ok()
-                    .flatten()
-                    .map(|m| m.content.chars().take(80).collect())
-                    .unwrap_or_default();
+                let content_b = candidate.content.chars().take(80).collect();
 
                 seen.insert(pair_key);
                 pairs.push(crate::memory::types::SimilarPair {

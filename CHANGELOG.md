@@ -86,6 +86,12 @@
   restored without an end. `promote` now writes an `updated` timeline event (`{"restored": true}`),
   and deprecating a whole namespace (`--strategy deprecate`, namespace migrate with drop) now writes a
   `deprecated` event per memory.
+- **Dedup never crosses namespaces (#1879)** - `consolidate`, `dream` and the duplicate list searched an
+  index that holds every namespace, so a run scoped to one could retire the copy that lives in another (and
+  a run over all of them merged across). A pair is now two live memories of the same namespace.
+- **A secret in a retirement reason is masked (#1881)** - the reason given to `forget`, `supersede` and the
+  consolidator was stored as typed on the memory and in its timeline events; it now goes through the privacy
+  filter, as a tombstone's reason already did. New tests read every table after a hard delete.
 - `uteke connect <agent> --cloud` examples and its error message named `https://uteke.app`, which
   makes every hooked command call `https://uteke.app/<route>` and get a 404. The value is the API
   base, `https://uteke.app/api/v2` for Uteke Cloud; the help text, the error message and the cloud
