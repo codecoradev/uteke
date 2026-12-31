@@ -95,6 +95,10 @@
 
 ### Fixed
 
+- **A filtered recall no longer gives up early (#1756)** - the over-fetch loops of a recall now follow one policy
+  (`widen.rs`). Three cases find rows they used to miss: `strict` or `min_trust` together with an entity or category,
+  a small limit in a namespace or tag that few memories have, and a small limit with `at` behind many newer
+  memories. A recall that already filled its limit returns the same.
 - **A list in `SKILL.md` frontmatter is read (#1894)** - `allowed-tools:` followed by `- Read` lines was
   refused at the column of the key ("frontmatter line is not 'key: value'") and lost without a word when
   indented. Both forms are now the value of the key, joined with `, `. `uteke skill lint` warns
