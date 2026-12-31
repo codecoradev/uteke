@@ -84,7 +84,7 @@ jobs:
   # between files. See the cora-review job comment above.
   cora-review-release-sync:
     name: Cora Review
-    if: github.base_ref == 'main' && startsWith(github.head_ref, 'chore/release-')
+    if: "github.base_ref == 'main' && startsWith(github.head_ref, 'chore/release-') && contains(fromJSON('[\"OWNER\", \"MEMBER\", \"COLLABORATOR\"]'), github.event.pull_request.author_association)"
     runs-on: ubuntu-latest
     steps:
       - name: Release sync pass-through

@@ -94,7 +94,7 @@ jobs:
   # #1907 moved between files). See the pr-checks job comment above.
   pr-checks-release-sync:
     name: pr checks
-    if: github.base_ref == 'main' && startsWith(github.head_ref, 'chore/release-')
+    if: "github.base_ref == 'main' && startsWith(github.head_ref, 'chore/release-') && contains(fromJSON('[\"OWNER\", \"MEMBER\", \"COLLABORATOR\"]'), github.event.pull_request.author_association)"
     runs-on: ubuntu-latest
     steps:
       - name: Release sync pass-through
