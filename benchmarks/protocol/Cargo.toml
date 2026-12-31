@@ -1,0 +1,15 @@
+[package]
+name = "atlas-protocol"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Runs the deletion and correction tests of the Agent Memory Atlas against uteke"
+
+[dev-dependencies]
+uteke-core = { path = "../../crates/uteke-core", features = ["test-support"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde_json = "1"
+tempfile = "3"
+
+[lints]
+workspace = true
