@@ -669,7 +669,7 @@ pub struct ImportResult {
     /// a forgotten memory is not brought back by importing an old file.
     #[serde(default)]
     pub soft_deleted_skipped: usize,
-    /// Imported memories in which the privacy filter masked a secret (#1464).
+    /// Imported memories and documents in which the privacy filter masked a secret (#1464).
     #[serde(default)]
     pub redacted: usize,
     /// Entries skipped because strict mode found a secret (also in `skipped`).

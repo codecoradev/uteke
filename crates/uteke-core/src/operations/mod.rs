@@ -127,7 +127,7 @@ impl UpdateOutcome {
     }
 }
 
-fn redaction_summary(redactions: &[crate::privacy::RedactionCount]) -> Option<String> {
+pub(crate) fn redaction_summary(redactions: &[crate::privacy::RedactionCount]) -> Option<String> {
     (!redactions.is_empty()).then(|| {
         redactions
             .iter()

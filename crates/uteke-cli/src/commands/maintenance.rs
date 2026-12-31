@@ -523,7 +523,7 @@ pub(crate) fn run_import(
             );
         }
         if result.redacted > 0 {
-            println!("  \u{26a0} Secrets masked in {} memories", result.redacted);
+            println!("  \u{26a0} Secrets masked in {} entries", result.redacted);
         }
         if result.rejected_secret > 0 {
             println!(
@@ -1008,9 +1008,15 @@ fn import_single_document(
         return Ok(0);
     }
 
-    let _doc_id = uteke
-        .doc_upsert_with_parent(slug, title, &content, tags, ns, None)
+    let written = uteke
+        .doc_upsert_detailed(slug, title, &content, tags, ns, None)
         .map_err(|e| format!("Document upsert failed: {e}"))?;
+    if let Some(summary) = written.redaction_summary() {
+        eprintln!(
+            "warning: {}: secrets masked in the stored text: {summary}",
+            path.display()
+        );
+    }
 
     // Count approximate chunks (content / ~1500 chars per chunk)
     let chunk_count = (content.len() / 1500).max(1);

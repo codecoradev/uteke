@@ -184,7 +184,7 @@ pub(super) fn tool_doc_move() -> Value {
     })
 }
 
-pub(super) fn exec_doc_create(uteke: &Uteke, args: &Value) -> Result<ToolResult, String> {
+pub(crate) fn exec_doc_create(uteke: &Uteke, args: &Value) -> Result<ToolResult, String> {
     let slug = args["slug"].as_str().ok_or("Missing 'slug'")?;
     let content = args["content"].as_str().ok_or("Missing 'content'")?;
     let title = args["title"].as_str().unwrap_or("");
@@ -194,20 +194,28 @@ pub(super) fn exec_doc_create(uteke: &Uteke, args: &Value) -> Result<ToolResult,
         .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
         .unwrap_or_default();
 
-    let id = uteke
-        .doc_upsert_with_parent(slug, title, content, &tags, None, parent)
+    let written = uteke
+        .doc_upsert_detailed(slug, title, content, &tags, None, parent)
         .map_err(core_failure)?;
 
     Ok(ToolResult {
         content: vec![McpContent::Text {
             r#type: "text".to_string(),
-            text: format!("✓ Document '{slug}' stored (id: {id})"),
+            text: format!(
+                "✓ Document '{}' stored (id: {}){}",
+                written.slug,
+                written.id,
+                written
+                    .redaction_summary()
+                    .map(|s| format!("\n⚠ Secrets masked in the stored text (#1464): {s}"))
+                    .unwrap_or_default()
+            ),
         }],
         is_error: false,
     })
 }
 
-pub(super) fn exec_doc_update(uteke: &Uteke, args: &Value) -> Result<ToolResult, String> {
+pub(crate) fn exec_doc_update(uteke: &Uteke, args: &Value) -> Result<ToolResult, String> {
     let id = args["id"].as_str().ok_or("Missing 'id'")?;
     let title = args["title"].as_str();
     let content = args["content"].as_str();
@@ -218,8 +226,13 @@ pub(super) fn exec_doc_update(uteke: &Uteke, args: &Value) -> Result<ToolResult,
     });
     let metadata = args.get("metadata").filter(|v| !v.is_null()).cloned();
 
-    match uteke.doc_update(id, title, content, tags.as_deref(), metadata.as_ref()) {
-        Ok(Some(doc)) => {
+    match uteke.doc_update_detailed(id, title, content, tags.as_deref(), metadata.as_ref()) {
+        Ok(Some(updated)) => {
+            let doc = &updated.document;
+            let masked = updated
+                .redaction_summary()
+                .map(|s| format!("\n⚠ Secrets masked in the stored text (#1464): {s}"))
+                .unwrap_or_default();
             let chunks_hint = if content.is_some() {
                 " (chunks rebuilt)"
             } else {
@@ -229,7 +242,7 @@ pub(super) fn exec_doc_update(uteke: &Uteke, args: &Value) -> Result<ToolResult,
                 content: vec![McpContent::Text {
                     r#type: "text".to_string(),
                     text: format!(
-                        "✓ Document '{}' updated to v{}{chunks_hint}",
+                        "✓ Document '{}' updated to v{}{chunks_hint}{masked}",
                         doc.slug, doc.version
                     ),
                 }],
@@ -246,7 +259,7 @@ pub(super) fn exec_doc_update(uteke: &Uteke, args: &Value) -> Result<ToolResult,
         Err(e) => Ok(ToolResult {
             content: vec![McpContent::Text {
                 r#type: "text".to_string(),
-                text: format!("Error: {e}"),
+                text: format!("Error: {}", core_failure(e)),
             }],
             is_error: true,
         }),

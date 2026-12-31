@@ -158,6 +158,7 @@ pub fn doc_upsert_in_namespace(
 pub fn doc_upsert_unembedded(u: &crate::Uteke, slug: &str, content: &str) -> String {
     u.doc_upsert_inner(slug, slug, content, &[], None, None, true)
         .expect("doc_upsert_inner")
+        .id
 }
 
 /// Query that matches every record of [`seed_two_scopes`] in both namespaces.

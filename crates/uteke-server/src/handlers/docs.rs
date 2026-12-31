@@ -10,7 +10,7 @@ pub(super) fn post_doc_create(c: &mut Call) -> Response<Cursor<Vec<u8>>> {
         Ok(req_data) => {
             let tag_refs: Vec<&str> = req_data.tags.iter().map(|s| s.as_str()).collect();
             let parent = req_data.parent.as_deref();
-            match uteke.doc_upsert_with_parent(
+            match uteke.doc_upsert_detailed(
                 &req_data.slug,
                 req_data.title.as_deref().unwrap_or(""),
                 &req_data.content,
@@ -18,9 +18,7 @@ pub(super) fn post_doc_create(c: &mut Call) -> Response<Cursor<Vec<u8>>> {
                 None,
                 parent,
             ) {
-                Ok(id) => {
-                    ctx.ok_response_for(req, &serde_json::json!({"id": id, "slug": req_data.slug}))
-                }
+                Ok(w) => ctx.ok_response_for(req, &serde_json::json!({"id": w.id, "slug": w.slug})),
                 Err(e) => {
                     if e.to_string().contains("already exists") {
                         ctx.error_response_for(

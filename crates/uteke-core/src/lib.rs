@@ -19,6 +19,7 @@ pub mod consolidation_api;
 pub mod consolidation_exec;
 pub mod consolidation_plan;
 mod dimension_check;
+mod doc_privacy;
 pub mod doc_similarity;
 pub mod dream;
 mod edges;
@@ -87,6 +88,7 @@ mod timeline_write_tests;
 #[cfg(test)]
 mod write_path_tests;
 
+pub use doc_privacy::{DocUpdateOutcome, DocWriteOutcome};
 pub use forget_request::{
     ForgetErrorKind, ForgetInput, ForgetRequest, ForgetRequestError, resolve_memory_id,
 };
@@ -1929,7 +1931,8 @@ impl Uteke {
         author: Option<&str>,
         parent_slug: Option<&str>,
     ) -> Result<String, Error> {
-        self.doc_upsert_inner(slug, title, content, tags, author, parent_slug, false)
+        self.doc_upsert_detailed(slug, title, content, tags, author, parent_slug)
+            .map(|w| w.id)
     }
 
     /// [`Self::doc_upsert_with_parent`]; with `defer_embedding` the chunks are
@@ -1945,7 +1948,7 @@ impl Uteke {
         author: Option<&str>,
         parent_slug: Option<&str>,
         defer_embedding: bool,
-    ) -> Result<String, Error> {
+    ) -> Result<DocWriteOutcome, Error> {
         self.doc_upsert_full(
             slug,
             title,
@@ -1961,6 +1964,8 @@ impl Uteke {
 
     /// [`Self::doc_upsert_inner`] with the content type and metadata of the
     /// document: the skill library stores package files as `skill` (#1731).
+    /// Every new version of a document goes through here, and so through the
+    /// privacy filter (#1880), before it is embedded or stored.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn doc_upsert_full(
         &self,
@@ -1973,8 +1978,20 @@ impl Uteke {
         defer_embedding: bool,
         content_type: &str,
         metadata: serde_json::Value,
-    ) -> Result<String, Error> {
+    ) -> Result<DocWriteOutcome, Error> {
         let now = chrono::Utc::now().to_rfc3339();
+        let as_given = privacy::PrivacyConfig {
+            mode: privacy::PrivacyMode::Off,
+            ..Default::default()
+        };
+        // Masking a skill file would change the bytes its hash covers.
+        let filter = if content_type == "skill" {
+            &as_given
+        } else {
+            &self.privacy_config
+        };
+        let prepared = doc_privacy::prepare(filter, title, content, tags, metadata)?;
+        let content = prepared.content.as_str();
 
         // Resolve parent if specified.
         let (parent_id, parent_path, parent_depth) = match parent_slug {
@@ -2008,12 +2025,12 @@ impl Uteke {
         let doc = Document {
             id: id.clone(),
             slug: slug.to_string(),
-            title: title.to_string(),
+            title: prepared.title,
             content: content.to_string(),
             namespace: None,
             author: author.map(|s| s.to_string()),
-            tags: tags.iter().map(|t| t.to_string()).collect(),
-            metadata,
+            tags: prepared.tags.clone(),
+            metadata: prepared.metadata,
             version,
             content_type: content_type.to_string(),
             created_at: now.clone(),
@@ -2035,7 +2052,7 @@ impl Uteke {
             .get_document_by_slug(&doc.slug)?
             .map(|existing| existing.id)
             .unwrap_or_else(|| doc.id.clone());
-        let tag_strings: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
+        let tag_strings = prepared.tags;
         let chunks = if defer_embedding {
             Self::unembedded_document_chunks(&chunk_doc_id, content, &tag_strings)
         } else {
@@ -2050,9 +2067,15 @@ impl Uteke {
         let doc_id = self.store.upsert_document_with_chunks(&doc, &chunks)?;
         self.sync_document_chunks_to_index(&old_chunk_ids, &chunks)?;
 
-        tracing::info!("Document '{slug}' upserted: {} chunks", chunks.len());
+        let shown = self.privacy_config.mask_note(slug);
+        tracing::info!("Document '{shown}' upserted: {} chunks", chunks.len());
 
-        Ok(doc_id)
+        Ok(DocWriteOutcome {
+            id: doc_id,
+            slug: slug.to_string(),
+            title: doc.title,
+            redactions: prepared.redactions,
+        })
     }
 
     /// Chunk `content` without embedding it: every chunk has an empty vector,
@@ -2179,11 +2202,21 @@ impl Uteke {
         tags: Option<&[String]>,
         metadata: Option<&serde_json::Value>,
     ) -> Result<Option<Document>, Error> {
-        // Resolve document.
-        let doc = match self.doc_get(id_or_slug)? {
-            Some(d) => d,
-            None => return Ok(None),
-        };
+        Ok(self
+            .doc_update_detailed(id_or_slug, title, content, tags, metadata)?
+            .map(|o| o.document))
+    }
+
+    /// The write of [`Self::doc_update`], with fields the privacy filter has
+    /// been over.
+    fn doc_update_filtered(
+        &self,
+        doc: &Document,
+        title: Option<&str>,
+        content: Option<&str>,
+        tags: Option<&[String]>,
+        metadata: Option<&serde_json::Value>,
+    ) -> Result<Option<Document>, Error> {
         let doc_id = doc.id.clone();
 
         // Content change: embed first (no locks, no transaction), then update the
@@ -2212,7 +2245,7 @@ impl Uteke {
             }
         };
 
-        tracing::info!("Document '{id_or_slug}' updated");
+        tracing::info!("Document '{}' updated", doc.slug);
         Ok(Some(updated))
     }
 

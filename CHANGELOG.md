@@ -97,6 +97,12 @@
   is regenerated. Writing stays out of the contract: `skill index`, `approve` and `record` are not routes.
 
 ### Fixed
+- **Documents pass the privacy filter (#1880)** - `doc create`, `doc update`, `import` and `import-dir`, `POST /doc/create`
+  and `/doc/update` and the MCP tools masked nothing: a secret in a document was stored and embedded as typed. Now
+  they follow `[privacy] mode` like memories, as Uteke Cloud already did (contract issue uteke-cloud#1001): `redact`
+  masks and flags the document's metadata, `strict` refuses with `secret_detected`. **`doc get` can therefore return
+  other text than was sent.** Documents that are already stored are not rewritten; check them for secrets, and rotate
+  what you find.
 - **A forgotten memory no longer comes back when capture sees its source again (#1911)** - `forget <id>` and
   `forget --tag` leave a hash of the text and its namespace (`forgotten_values` table, schema v31), and
   extraction skips a fact that matches, counted in `facts_refused`. `remember`, an import or `lifecycle promote`

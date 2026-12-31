@@ -2,6 +2,7 @@
 //! tool error that starts with `secret_detected` and names kinds, not values.
 
 use super::*;
+use crate::tools::documents::{exec_doc_create, exec_doc_update};
 use uteke_core::Uteke;
 use uteke_core::privacy::{PrivacyConfig, PrivacyMode};
 
@@ -83,4 +84,23 @@ fn strict_mode_is_a_secret_detected_tool_error_for_remember_and_update() {
     .err()
     .expect("strict rejects the update");
     assert!(err.starts_with("secret_detected:"), "{err}");
+}
+
+#[test]
+fn document_writes_are_filtered_too() {
+    let u = store(PrivacyMode::Redact);
+    let secret = serde_json::json!({"slug": "d", "id": "d", "content": token()});
+    for r in [exec_doc_create(&u, &secret), exec_doc_update(&u, &secret)] {
+        let t = text(&r.unwrap());
+        assert!(t.contains("Secrets masked") && !t.contains(&token()), "{t}");
+    }
+    let clean = serde_json::json!({"slug": "c", "content": "clean"});
+    assert!(!text(&exec_doc_create(&u, &clean).unwrap()).contains("masked"));
+
+    let u = store(PrivacyMode::Strict);
+    exec_doc_create(&u, &serde_json::json!({"slug": "d", "content": "clean"})).unwrap();
+    let err = exec_doc_create(&u, &secret).err().expect("strict refuses");
+    assert!(err.starts_with("secret_detected:"), "{err}");
+    let r = exec_doc_update(&u, &secret).unwrap();
+    assert!(r.is_error && text(&r).contains("secret_detected:"));
 }

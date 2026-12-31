@@ -577,7 +577,7 @@ tombstone_preview = true   # false = a rejected-value tombstone keeps the hash o
 
 `tombstone_preview` (default `true`): `forget --reason wrong` keeps a 120-character preview and the reason with the tombstone, filtered like any other text (`redact` and `strict` both mask them; the forget is not refused). `false` keeps the hash only, so nothing of the forgotten text survives the prune or travels in `export --full`; the value is still refused ([CLI reference](cli-reference.md#uteke-forget)).
 
-`UTEKE_PRIVACY_MODE` overrides `mode`. An unknown mode or an invalid regex is logged and replaced by the default (`redact`) for that setting; the filter never turns itself off because of a typo. The filter covers the content, the tags, the strings inside the metadata and the `source` of `remember`, room remember, `update` and `import`, and the text written by room consolidation. Only the string values inside metadata are filtered, not its object keys. Importing a structural export (`uteke export --full`, restored by `uteke import`) puts a backup back as it was and does not filter; restore backups you trust.
+`UTEKE_PRIVACY_MODE` overrides `mode`. An unknown mode or an invalid regex is logged and replaced by the default (`redact`) for that setting; the filter never turns itself off because of a typo. The filter covers the content, the tags, the strings inside the metadata and the `source` of `remember`, room remember, `update` and `import`, and the text written by room consolidation. Documents pass it as well (#1880): slug (of a new document), title, content, tags and metadata of `doc create`, `doc update` and `import`; a masked document has `metadata.redacted` and `metadata.redactions`, without a timeline event. Documents stored by an earlier version are not rewritten, and the files of an indexed skill are stored as reviewed. Only the string values inside metadata are filtered, not its object keys. Importing a structural export (`uteke export --full`, restored by `uteke import`) puts a backup back as it was and does not filter; restore backups you trust.
 
 Over HTTP, `POST /remember` and `POST /room/remember` return `"redacted": true` when something was masked (the stored text then differs from the request). In `strict` mode a write that contains a secret is refused with `400`:
 
@@ -585,7 +585,7 @@ Over HTTP, `POST /remember` and `POST /room/remember` return `"redacted": true` 
 {"error": "secret_detected", "message": "...", "kinds": ["github-token"]}
 ```
 
-`PUT /memory` answers the same way when the new content, tags or metadata have a secret, and returns `redacted` when it masked one. `uteke_update` over MCP says so in its result. `POST /import` reports `redacted` (rows masked) and `rejected_secret` (rows skipped in strict mode, also counted in `skipped`).
+`PUT /memory` answers the same way when the new content, tags or metadata have a secret, and returns `redacted` when it masked one. `uteke_update` over MCP says so in its result. `POST /doc/create` and `POST /doc/update` refuse in the same way in `strict` mode; when they masked something, `metadata.redacted` of the document says so. `POST /import` reports `redacted` (rows masked, documents included) and `rejected_secret` (rows skipped in strict mode, also counted in `skipped`).
 
 ## CLI Flag Override
 
