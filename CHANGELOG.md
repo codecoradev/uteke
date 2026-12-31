@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [0.25.0] - 2027-01-01
+
+Minor release. Theme: **forgetting and correcting hold better, and the CLI works with Uteke Cloud.** Capture
+no longer stores the exact text of a forgotten memory again, undoing a correction undoes all of it, documents pass the privacy
+filter, and the same recall returns the same order every time. New: cloud mode for the CLI, updates and rollback
+for skills, opt-in recall on every prompt, and a check for a changed embedding model.
+
+**Upgrade notes**
+
+- **Back up the data directory first.** Schema v29 to v31 (three new tables: `memory_document_edges`,
+  `embedding_meta`, `forgotten_values`): a store opened by 0.25.0 is at v31, and a 0.24.2 or older binary refuses it
+  ("database schema version 31 is newer than supported version 28"). To roll back, restore the backup. The
+  migration rewrites no memory.
+- **Documents now follow `[privacy] mode`** (default `redact`), so `doc get` can return other text than was sent, and
+  `strict` refuses a document that holds a secret. Documents already stored are not rewritten: check them for
+  secrets, and rotate what you find (#1880).
+- `uteke doctor` warns that the embedding model of an older store is unknown until the first
+  `uteke repair --reembed --force`, which embeds every memory and document chunk again. Recall works without it.
+- A memory forgotten before this version has no mark, so capture can still store it again.
+- Building from source needs Rust 1.92. The released binaries are not affected.
+- CORE contract: the skill read routes are CORE (Amendment 5), document writes pass the privacy filter (Amendment 6),
+  and restoring a memory undoes the whole deprecation (Amendment 7). No CORE route or answer shape was removed.
+
 ### Added
 - **`uteke skill outdated`, `skill update` and `skill rollback`** - `skill pull` now records what it installed in
   `<dir>/.uteke-skills.json`. `outdated` compares that with the approved versions in Uteke Cloud, `update <slug>` or
