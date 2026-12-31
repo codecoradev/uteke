@@ -23,6 +23,7 @@ pub mod doc_similarity;
 pub mod dream;
 mod edges;
 mod embed;
+mod embedder_handle;
 mod embedding;
 pub mod remote_guard;
 pub mod session_view;
@@ -33,6 +34,7 @@ pub mod skill_package;
 pub mod skill_remote;
 #[cfg(test)]
 mod skill_remote_tests;
+pub use embedder_handle::EmbedderHandle;
 pub use embedding::EmbeddingWarmer;
 pub mod embedding_config;
 #[cfg(test)]
@@ -171,7 +173,7 @@ pub use tombstone::Tombstone;
 
 pub use embed::Embedder;
 #[cfg(feature = "onnx")]
-pub use embed::{OnnxEmbedder, OnnxOptions};
+pub use embed::{OnnxEmbedder, OnnxOptions, OnnxPaths};
 pub use engine_settings::EngineSettings;
 pub use error::{Error, ErrorClass, format_bytes};
 pub use open_config::OpenConfig;
@@ -262,7 +264,7 @@ use memory::documents::DocKind;
 use memory::store::Store;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, RwLock};
+use std::sync::RwLock;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -708,17 +710,9 @@ impl EmbeddingSettings {
 pub struct Uteke {
     store: Store,
     index: RwLock<VectorIndex>,
-    /// Shared so a call can clone the handle and embed WITHOUT holding the
-    /// slot lock: a remote backend then never serialises other requests (#1518).
-    embedder: Mutex<Option<std::sync::Arc<dyn Embedder>>>,
-    /// Cached initialization error (#822). `(message, cached_at, is_permanent)`.
-    /// Permanent failures (missing ORT lib, feature disabled) are cached forever.
-    /// Transient network failures (OpenAI/Ollama unreachable) use a 60s TTL so
-    /// they auto-retry after the outage passes. Stored as String because Error
-    /// is not Clone (contains io::Error).
-    embedder_init_error: Mutex<Option<(String, std::time::Instant, bool)>>,
-    /// Serializes building the embedder so a model load never runs twice.
-    embedder_build: Mutex<()>,
+    /// The embedder and its one-time construction, shared with every
+    /// [`EmbedderHandle`].
+    embedder: std::sync::Arc<embedder_handle::EmbedderSlot>,
     /// Bounds the remote requests that embed a client-supplied string.
     remote_embeds: remote_guard::EmbedGate,
     /// Embedding backend name ("onnx", "openai", "ollama", "custom"). Used by lazy init.
@@ -767,6 +761,23 @@ pub struct Uteke {
     /// Path to the persistent embedding cache DB (`embed_cache.db`).
     /// `None` for in-memory stores (tests).
     embed_cache_path: Option<std::path::PathBuf>,
+    /// Where the ONNX backend finds its files (#1855).
+    onnx_paths: embed::OnnxPaths,
+}
+
+/// What [`Uteke::open_with`] lets a host set per engine (#1855). An empty field
+/// falls back to its environment variable, then to the default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenOptions {
+    /// The uteke home of this engine: the embedding model is read from (and
+    /// downloaded to) `<home>/models`. Instead of `UTEKE_HOME`. The database
+    /// path is the argument of `open_with`, and `uteke.toml` is not read by it.
+    pub home: Option<PathBuf>,
+    /// The ONNX Runtime library file. Instead of `ORT_LIB_PATH`. A process
+    /// loads the runtime once, so the first engine that loads a model decides.
+    pub ort_lib_path: Option<PathBuf>,
+    /// The vector index engine. Instead of `UTEKE_VECTOR_BACKEND`.
+    pub vector_backend: Option<memory::vector::VectorBackend>,
 }
 
 /// Canonical uteke embedding width (EmbeddingGemma ONNX, 768).
@@ -939,6 +950,42 @@ impl Uteke {
         )
     }
 
+    /// [`Self::open`] with explicit options (#1855), for a host that embeds the
+    /// engine and must not write process environment variables.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::open`], and `Validation` when the asked vector backend
+    /// is not compiled into this build.
+    pub fn open_with(path: impl AsRef<Path>, options: OpenOptions) -> Result<Self, Error> {
+        if let Some(b) = options.vector_backend
+            && !b.is_compiled_in()
+        {
+            return Err(Error::Validation(format!(
+                "vector backend {b:?} is not compiled into this build"
+            )));
+        }
+        let (_db_str, store) = Self::open_store(path)?;
+        let mut uteke = Self::finish_open_on(
+            store,
+            None,
+            default_embedder_backend().to_string(),
+            TierConfig::default(),
+            RecallConfig::default(),
+            EmbeddingSettings::default(),
+            graph_rerank::GraphRerankConfig::default(),
+            options.vector_backend.unwrap_or_else(|| {
+                Self::resolve_vector_backend_pref(None)
+                    .unwrap_or_else(memory::vector::VectorBackend::default_backend)
+            }),
+        )?;
+        uteke.onnx_paths = embed::OnnxPaths {
+            home: options.home,
+            ort_lib: options.ort_lib_path,
+        };
+        Ok(uteke)
+    }
+
     fn open_store(path: impl AsRef<Path>) -> Result<(String, Store), Error> {
         let db_path = path.as_ref();
         let db_str = resolve_db_path(db_path)?;
@@ -980,6 +1027,29 @@ impl Uteke {
         // Runtime engine selection (#1168): ENV > config > compiled-in default.
         let vector_backend = Self::resolve_vector_backend_pref(vector_backend_pref)
             .unwrap_or_else(memory::vector::VectorBackend::default_backend);
+        Self::finish_open_on(
+            store,
+            embedder,
+            embedder_backend,
+            tier_config,
+            recall_config,
+            embedding_settings,
+            graph_rerank_config,
+            vector_backend,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_open_on(
+        store: Store,
+        embedder: Option<Box<dyn Embedder>>,
+        embedder_backend: String,
+        tier_config: TierConfig,
+        recall_config: RecallConfig,
+        embedding_settings: EmbeddingSettings,
+        graph_rerank_config: graph_rerank::GraphRerankConfig,
+        vector_backend: memory::vector::VectorBackend,
+    ) -> Result<Self, Error> {
         // Determine index path: same directory as SQLite DB.
         // `:memory:` databases get an EPHEMERAL in-memory index instead:
         // persisting to `./uteke_index.usearch` in the CWD would make every
@@ -1106,7 +1176,7 @@ impl Uteke {
                         path.display(),
                         e
                     );
-                    VectorIndex::new(dims)?
+                    VectorIndex::with_backend(vector_backend, dims)?
                 }
                 Err(e) => {
                     // Index file is corrupt (dim mismatch, truncated, etc).
@@ -1122,10 +1192,10 @@ impl Uteke {
                     let _ = std::fs::remove_file(path);
                     let keys_path = path.with_extension("keys");
                     let _ = std::fs::remove_file(&keys_path);
-                    VectorIndex::new(dims)?
+                    VectorIndex::with_backend(vector_backend, dims)?
                 }
             },
-            None => VectorIndex::new(dims)?,
+            None => VectorIndex::with_backend(vector_backend, dims)?,
         };
 
         // The index file may carry another width than the one asked for (the
@@ -1203,9 +1273,7 @@ impl Uteke {
         Self {
             store,
             index: RwLock::new(index),
-            embedder: Mutex::new(embedder.map(std::sync::Arc::from)),
-            embedder_init_error: Mutex::new(None),
-            embedder_build: Mutex::new(()),
+            embedder: std::sync::Arc::new(embedder_handle::EmbedderSlot::new(embedder)),
             remote_embeds: remote_guard::EmbedGate::default(),
             embedder_backend,
             embedding_settings,
@@ -1225,6 +1293,7 @@ impl Uteke {
             room_naming_settings: room_naming::RoomNamingSettings::default(),
             doc_similarity_settings: doc_similarity::DocSimilaritySettings::default(),
             embed_cache_path,
+            onnx_paths: embed::OnnxPaths::default(),
         }
     }
 
@@ -1357,88 +1426,33 @@ impl Uteke {
         self.fallback_settings = settings;
     }
 
-    /// Lazy-load the ONNX embedding engine on first use.
+    /// Build the embedder on first use (see [`EmbedderHandle`]).
     ///
     /// Commands that don't need embedding (list, get, stats, tags, namespace,
     /// aging, export, forget) never trigger this, making them instant (~1ms)
     /// instead of waiting for model load (~2.5s).
-    ///
-    /// On failure, the error is cached (#822) so subsequent calls return
-    /// immediately instead of retrying the expensive ORT/model init on every
-    /// request (which causes log spam and CPU waste in Docker environments).
     fn ensure_embedder(&self) -> Result<(), Error> {
-        if self.embedder_ready()? {
+        if self.embedder.ready()? {
             return Ok(());
         }
-        // One thread builds, the others wait here: a model load must not run
-        // twice. The embedder lock itself is only taken to look and to swap.
-        let _building = self
-            .embedder_build
-            .lock()
-            .map_err(|_| Error::lock("embedder build lock"))?;
-        if self.embedder_ready()? {
-            return Ok(());
-        }
-
-        // #822: Short-circuit — return the cached init error if we already
-        // failed. Permanent failures (ORT lib missing) are cached forever;
-        // transient network failures use a 60s TTL.
-        if let Ok(mut cached) = self.embedder_init_error.lock() {
-            if let Some((ref msg, cached_at, is_permanent)) = *cached {
-                if is_permanent || cached_at.elapsed() < std::time::Duration::from_secs(60) {
-                    return Err(Error::embed_msg(format!(
-                        "Embedder initialization previously failed (cached): {msg}"
-                    )));
-                }
-                tracing::info!("Embedder init error cache expired (60s TTL), retrying...");
-                *cached = None;
-            }
-        }
-
-        tracing::debug!(backend = %self.embedder_backend, "Lazy-initializing embedding backend");
-        let settings = EmbeddingSettings::resolve_with_defaults(&self.embedding_settings);
-        let index_dims = self.index.read().map(|i| i.dims()).ok();
-        let plan = embed::factory::Plan {
-            backend: &self.embedder_backend,
-            settings: &settings,
-            cache_path: self.embed_cache_path.as_deref(),
-            fallback: &self.fallback_settings,
-            // Without a readable index there is nothing to disagree with.
-            index_dims: index_dims.unwrap_or(0),
-            allow_dim_mismatch: index_dims.is_none()
-                || std::env::var("UTEKE_ALLOW_DIM_MISMATCH").as_deref() == Ok("1"),
-        };
-        match embed::factory::build(&plan) {
-            Ok(embedder) => {
-                *self
-                    .embedder
-                    .lock()
-                    .map_err(|_| Error::lock("embedder lock during lazy init"))? =
-                    Some(std::sync::Arc::from(embedder));
-                Ok(())
-            }
-            Err(failure) => {
-                if let Some(permanent) = failure.cache {
-                    let _ = self.embedder_init_error.lock().map(|mut g| {
-                        *g = Some((
-                            failure.error.to_string(),
-                            std::time::Instant::now(),
-                            permanent,
-                        ))
-                    });
-                }
-                Err(failure.error)
-            }
-        }
+        self.embedder_handle().ensure()
     }
 
-    /// Whether the embedder slot is filled (the lock is held for the look only).
-    fn embedder_ready(&self) -> Result<bool, Error> {
-        Ok(self
-            .embedder
-            .lock()
-            .map_err(|_| Error::lock("embedder lock"))?
-            .is_some())
+    /// A cheap, cloneable, `Send + Sync` handle to this engine's embedder
+    /// (#1853). It borrows nothing, so a host that keeps `Uteke` behind a lock
+    /// can load the model or embed on another thread while the lock is free.
+    /// Take it after [`Self::set_fallback_settings`]: a handle builds the shared
+    /// embedder with the settings it was made with, for the engine as well.
+    pub fn embedder_handle(&self) -> EmbedderHandle {
+        EmbedderHandle {
+            slot: self.embedder.clone(),
+            backend: self.embedder_backend.clone(),
+            settings: self.embedding_settings.clone(),
+            fallback: self.fallback_settings.clone(),
+            cache_path: self.embed_cache_path.clone(),
+            index_dims: self.index.read().map(|i| i.dims()).ok(),
+            paths: self.onnx_paths.clone(),
+        }
     }
 
     /// Pin a memory so it never decays.

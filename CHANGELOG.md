@@ -8,6 +8,20 @@
   16 rows and 128 padded tokens per run, right padding with a zero attention mask) and matches single runs
   to cosine > 0.99999. Measured on 2 cores with 32 texts: 1.20× for ~5-word texts, 1.06× for ~12 words, unchanged from
   ~40 words. `embed` itself is unchanged.
+- **An embedder handle outside the engine (#1853)** - `Uteke::embedder_handle()` returns a cloneable,
+  `Send + Sync` `EmbedderHandle` with `warmup()` (loads the model) and `embed(&[&str])`, so a host that keeps
+  the engine behind a lock can do both while the lock is free. Engine and handles share one embedder: the
+  model loads once. To re-embed without holding the lock for the whole store, call `reembed_missing_with` with
+  a small `limit` and release the lock between calls. `Embedder` has a new `load()` with a default.
+- **Open options instead of environment variables (#1855)** - `Uteke::open_with(path, OpenOptions)` takes the
+  uteke home (where the model is), the ONNX Runtime library and the vector backend; an empty field falls back
+  to `UTEKE_HOME`, `ORT_LIB_PATH` and `UTEKE_VECTOR_BACKEND`. The runtime library is still loaded once per
+  process, so the first engine that loads a model decides it; a failed
+  load no longer sticks to the process. The configured vector backend now also applies to `:memory:` stores and
+  to the in-memory index used when the index file is locked or corrupt.
+- **Move a memory to exactly one room (#1854)** - `Uteke::move_memory_to_room_exclusive(memory_id, to_room)`
+  replaces all room links of a memory with one, in a single transaction, and keeps the author, role and date
+  of the oldest link. A library function; no HTTP, MCP or CLI surface.
 - **ONNX session options for servers and shared hosts (#1864)** - `OnnxEmbedder::with_options(OnnxOptions)`
   sets the ORT CPU arena, intra-op spinning and thread count; `OnnxEmbedder::new()` keeps today's settings
   (arena on, spinning on, all cores). With the arena off, buffers go back to the allocator after each run, so

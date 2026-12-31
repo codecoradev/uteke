@@ -97,7 +97,8 @@ fn resolve_explicit_ort_path(path: &std::path::Path) -> Result<PathBuf, String> 
 /// Resolve the path to the ONNX Runtime shared library.
 ///
 /// Search order:
-/// 1. `ORT_LIB_PATH` environment variable (explicit override).
+/// 1. `explicit` (the caller's choice), then the `ORT_LIB_PATH` environment
+///    variable.
 /// 2. AVX2 detected → `<exe_dir>/libonnxruntime.so` (standard bundle).
 ///    If not found, falls through to step 4.
 /// 3. No AVX2 → `<exe_dir>/ort-legacy/libonnxruntime.so` (legacy sidecar).
@@ -107,8 +108,16 @@ fn resolve_explicit_ort_path(path: &std::path::Path) -> Result<PathBuf, String> 
 /// # Errors
 ///
 /// Returns a descriptive error if no ORT library can be found.
-pub fn resolve_ort_lib() -> Result<OrtLibInfo, String> {
-    // 1. Explicit env var override
+pub fn resolve_ort_lib(explicit: Option<&std::path::Path>) -> Result<OrtLibInfo, String> {
+    // 1. Explicit path, then env var override
+    if let Some(path) = explicit {
+        let lib_path = resolve_explicit_ort_path(path)
+            .map_err(|e| e.replace("ORT_LIB_PATH", "ort_lib_path"))?;
+        return Ok(OrtLibInfo {
+            lib_path,
+            has_avx2: has_avx2(),
+        });
+    }
     if let Ok(env_path) = std::env::var("ORT_LIB_PATH") {
         let lib_path = resolve_explicit_ort_path(&PathBuf::from(env_path))?;
         tracing::info!(
@@ -356,8 +365,8 @@ pub fn environment() -> Option<&'static ort::environment::Environment> {
 /// Returns an error if:
 /// - No suitable ORT library can be found (`resolve_ort_lib` failure).
 /// - The library fails to load (`ort::init_from` failure, e.g. version mismatch).
-pub fn init_ort_environment() -> Result<OrtLibInfo, String> {
-    let info = resolve_ort_lib()?;
+pub fn init_ort_environment(explicit: Option<&std::path::Path>) -> Result<OrtLibInfo, String> {
+    let info = resolve_ort_lib(explicit)?;
 
     let environment = ort::init_from(&info.lib_path)
         .map_err(|e| {
@@ -406,7 +415,7 @@ mod tests {
         unsafe {
             std::env::set_var("ORT_LIB_PATH", &tmp);
         }
-        let result = resolve_ort_lib();
+        let result = resolve_ort_lib(None);
         unsafe {
             std::env::remove_var("ORT_LIB_PATH");
         }
@@ -420,7 +429,7 @@ mod tests {
         unsafe {
             std::env::set_var("ORT_LIB_PATH", "/nonexistent/path/libonnxruntime.so");
         }
-        let result = resolve_ort_lib();
+        let result = resolve_ort_lib(None);
         unsafe {
             std::env::remove_var("ORT_LIB_PATH");
         }

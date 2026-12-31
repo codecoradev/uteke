@@ -1,8 +1,8 @@
 //! ONNX-based embedding engine using EmbeddingGemma Q4 (768d).
 
 use crate::Error;
-use crate::embed::Embedder;
 use crate::embed::ort_init;
+use crate::embed::{Embedder, OnnxPaths};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -116,6 +116,8 @@ pub struct OnnxEmbedder {
     loaded: AtomicBool,
     /// Session settings used at load time.
     options: OnnxOptions,
+    /// Where the model and the runtime library are, when not the default.
+    paths: OnnxPaths,
 }
 
 impl OnnxEmbedder {
@@ -130,12 +132,18 @@ impl OnnxEmbedder {
 
     /// Like [`OnnxEmbedder::new`], with explicit ONNX Runtime session settings.
     pub fn with_options(options: OnnxOptions) -> Result<Self, Error> {
+        Self::with_paths(options, OnnxPaths::default())
+    }
+
+    /// Like [`OnnxEmbedder::with_options`], with explicit file locations.
+    pub fn with_paths(options: OnnxOptions, paths: OnnxPaths) -> Result<Self, Error> {
         Ok(Self {
             session: Mutex::new(None),
             tokenizer: Mutex::new(None),
             init_lock: Mutex::new(()),
             loaded: AtomicBool::new(false),
             options,
+            paths,
         })
     }
 
@@ -177,7 +185,7 @@ impl OnnxEmbedder {
 
         // We are the winner: load the model.
         // Note: we do NOT cache failures — transient errors should retry.
-        let loaded = Self::load_model(self.options)?;
+        let loaded = Self::load_model(self.options, &self.paths)?;
 
         // Store tokenizer FIRST, then session. Session is the sentinel —
         // other threads see is_some() only after both are stored, so there
@@ -202,23 +210,31 @@ impl OnnxEmbedder {
     /// Called once on first `embed()` invocation.
     fn load_model(
         options: OnnxOptions,
+        paths: &OnnxPaths,
     ) -> Result<(ort::session::Session, tokenizers::Tokenizer), Error> {
         // ── Pre-flight: Initialize ORT environment with the correct library ──
         // This detects AVX2 support and loads the appropriate ONNX Runtime shared
         // library (standard AVX2 or legacy SSE4.2 sidecar). Must run before any
         // Session is created. The once_lock ensures we only init once per process.
-        static ORT_INIT: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
-        ORT_INIT
-            .get_or_init(|| ort_init::init_ort_environment().map(|_| ()))
-            .as_ref()
-            .map_err(|e| {
-                Error::embed_msg(format!(
-                    "ONNX Runtime initialization failed: {e}. \
-                     Set ORT_LIB_PATH to the library file, or use the standard release bundle."
-                ))
-            })?;
+        // Only success is remembered: another engine may name another library.
+        static ORT_READY: Mutex<bool> = Mutex::new(false);
+        {
+            let mut ready = ORT_READY
+                .lock()
+                .map_err(|_| Error::lock("ONNX Runtime initialization"))?;
+            if !*ready {
+                ort_init::init_ort_environment(paths.ort_lib.as_deref()).map_err(|e| {
+                    Error::embed_msg(format!(
+                        "ONNX Runtime initialization failed: {e}. \
+                         Set ORT_LIB_PATH (or OpenOptions::ort_lib_path) to the library file, \
+                         or use the standard release bundle."
+                    ))
+                })?;
+                *ready = true;
+            }
+        }
 
-        let model_dir = Self::model_dir()?;
+        let model_dir = Self::model_dir(paths)?;
         std::fs::create_dir_all(&model_dir)
             .map_err(|e| Error::embed("create model directory", e))?;
 
@@ -443,8 +459,12 @@ impl OnnxEmbedder {
         MODEL_DIMS
     }
 
-    fn model_dir() -> Result<PathBuf, Error> {
-        crate::uteke_home().map(|p| p.join("models").join(MODEL_DIR_NAME))
+    fn model_dir(paths: &OnnxPaths) -> Result<PathBuf, Error> {
+        let home = match &paths.home {
+            Some(home) => home.clone(),
+            None => crate::uteke_home()?,
+        };
+        Ok(home.join("models").join(MODEL_DIR_NAME))
     }
 }
 
@@ -523,6 +543,10 @@ fn plan_batches(lens: &[usize], budget: usize, max_rows: usize) -> Vec<Vec<usize
 }
 
 impl Embedder for OnnxEmbedder {
+    fn load(&self) -> Result<(), Error> {
+        self.lazy_load()
+    }
+
     fn embed(&self, text: &str) -> Result<Vec<f32>, Error> {
         // Delegate to inherent method (which locks the tokenizer mutex).
         OnnxEmbedder::embed(self, text)

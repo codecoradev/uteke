@@ -72,7 +72,7 @@ impl Uteke {
     /// A warm-up handle once the embedder is built and caches its results.
     /// It never initialises the embedder, so it is cheap to ask for.
     pub fn embedding_warmer(&self) -> Option<EmbeddingWarmer> {
-        let handle = self.embedder.lock().ok()?.clone()?;
+        let handle = self.embedder.get().ok()?;
         handle.caches_results().then(|| EmbeddingWarmer {
             embedder: handle,
             privacy: self.privacy_config.clone(),
@@ -83,7 +83,7 @@ impl Uteke {
     /// transient failure. A validation error is returned at once.
     pub(crate) fn embed(&self, text: &str) -> Result<Vec<f32>, Error> {
         self.ensure_embedder()?;
-        crate::operations::retry_embed(&self.embedder, text)
+        crate::operations::retry_embed(&self.embedder.current, text)
     }
 
     /// Embed `text` once: no retry, for loops that count failures per row.
@@ -104,12 +104,7 @@ impl Uteke {
     ) -> Result<T, Error> {
         // The handle is cloned and the slot lock released before the call, so a
         // slow backend never blocks another embed (#1518).
-        let handle = self
-            .embedder
-            .lock()
-            .map_err(|_| Error::lock("embedder lock"))?
-            .clone()
-            .ok_or_else(|| Error::embed_msg("No embedder configured"))?;
+        let handle = self.embedder.get()?;
         f(handle.as_ref())
     }
 }

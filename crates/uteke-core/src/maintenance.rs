@@ -72,7 +72,11 @@ impl crate::Uteke {
         }
 
         // 4. Embedding model
-        let model_dir = match uteke_home() {
+        let home = match &self.onnx_paths.home {
+            Some(home) => Ok(home.clone()),
+            None => uteke_home(),
+        };
+        let model_dir = match home {
             Ok(p) => p.join("models").join("embeddinggemma-q4"),
             Err(_) => {
                 checks.push(DoctorCheck {

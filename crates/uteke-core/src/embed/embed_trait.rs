@@ -49,10 +49,28 @@ pub trait Embedder: Send + Sync {
         format!("{}:{}", self.name(), self.dims())
     }
 
+    /// Load what the first `embed` would load (the ONNX session and
+    /// tokenizer), so that call is fast. Nothing to do for a backend without a
+    /// local model.
+    fn load(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// Whether `embed` remembers its results, so a second call for the same
     /// text is a cache hit. Only then is embedding ahead of time useful
     /// ([`crate::EmbeddingWarmer`]); otherwise it would just do the work twice.
     fn caches_results(&self) -> bool {
         false
     }
+}
+
+/// Where the ONNX backend finds its files. An empty field falls back to the
+/// environment (`UTEKE_HOME`, `ORT_LIB_PATH`), then to the default (#1855).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OnnxPaths {
+    /// The uteke home; the model lives in `<home>/models`.
+    pub home: Option<std::path::PathBuf>,
+    /// The ONNX Runtime library file, or its directory. The library is loaded
+    /// once per process: the first engine that loads a model decides.
+    pub ort_lib: Option<std::path::PathBuf>,
 }

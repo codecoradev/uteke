@@ -59,6 +59,16 @@ impl FallbackEmbedder {
 }
 
 impl Embedder for FallbackEmbedder {
+    fn load(&self) -> Result<(), Error> {
+        match (self.primary.load(), &self.fallback) {
+            (Err(e), Some(cloud)) => {
+                tracing::warn!("Primary embedder did not load: {e}. The cloud fallback serves.");
+                cloud.load()
+            }
+            (result, _) => result,
+        }
+    }
+
     fn caches_results(&self) -> bool {
         self.primary.caches_results()
     }
@@ -97,6 +107,14 @@ impl Embedder for FallbackEmbedder {
                     None => Err(primary_err),
                 }
             }
+        }
+    }
+
+    fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, Error> {
+        match self.primary.embed_batch(texts) {
+            // One text at a time, each with its own fallback.
+            Err(_) if self.fallback.is_some() => texts.iter().map(|t| self.embed(t)).collect(),
+            result => result,
         }
     }
 
