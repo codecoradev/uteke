@@ -3,6 +3,12 @@
 ## [Unreleased]
 
 ### Added
+- **`uteke skill outdated`, `skill update` and `skill rollback`** - `skill pull` now records what it installed in
+  `<dir>/.uteke-skills.json`. `outdated` compares that with the approved versions in Uteke Cloud, `update <slug>` or
+  `update --all` installs the newer ones (checked against the approved hash, like a pull), and `rollback` swaps back to
+  the version the last update replaced, offline. A skill edited here is refused without `--force`, and its files are
+  kept for `rollback` too. `skill pull --force` keeps the version it replaces, and a directory that already holds the
+  approved files is recorded without `--force`. The update check needs a Cloud with `POST /skill/updates`.
 - **`uteke doctor` sees a changed embedding model; `uteke repair --reembed --force` fixes it (#1842)** - the
   store records which model made its vectors (`embedding_meta` table, schema v30). A model swapped for another
   of the same size passed the dimension check and quietly made recall worse; `doctor` now reports it as an

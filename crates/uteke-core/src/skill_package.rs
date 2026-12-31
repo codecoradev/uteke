@@ -65,6 +65,9 @@ pub const MAX_PACKAGE_FILES: usize = 200;
 pub const MAX_FILE_BYTES: u64 = 1 << 20;
 /// Bytes of a whole package (tole's limit, 4 MiB).
 pub const MAX_PACKAGE_BYTES: u64 = 4 << 20;
+/// Where the CLI keeps the version an update replaced, inside a skills
+/// directory. Discovery skips it: those are not skills in use.
+pub const PREVIOUS_DIR: &str = ".uteke-previous";
 /// Directory entries (files and directories, any depth) one package walk
 /// visits (tole's limit), so a tree of countless empty directories is refused
 /// before it costs a long walk.
@@ -230,7 +233,7 @@ pub fn discover_skills(root: &Path) -> Result<Discovery, String> {
             let Ok(ft) = entry.file_type() else { continue };
             // `file_type` does not follow links: a link to a directory is a
             // symlink here and is skipped.
-            if ft.is_dir() && entry.file_name() != ".git" {
+            if ft.is_dir() && entry.file_name() != ".git" && entry.file_name() != PREVIOUS_DIR {
                 subdirs.push(entry.path());
             }
             // Bound the directory listing itself.

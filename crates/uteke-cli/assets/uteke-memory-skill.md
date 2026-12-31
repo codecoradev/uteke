@@ -76,6 +76,9 @@ Version: **0.24.2** — SQLite + HNSW vector index (usearch default, or vecq) + 
 | `uteke skill record <SLUG> <EVENT>` | Count recalled / loaded / succeeded / failed on the current version | |
 | `uteke skill push <DIR>` | Upload the skills under a directory to Uteke Cloud as drafts (needs `UTEKE_BASE_URL` + `UTEKE_CLOUD_TOKEN`; an admin approves in Cloud); lint first, hash must match Cloud's | `--dry-run` |
 | `uteke skill pull <SLUG>` | Download the approved version from Uteke Cloud into `<dir>/<slug>`, written only when its package hash equals `approved_hash` | `--dir`, `--force` |
+| `uteke skill outdated` | Compare the skills pulled into a directory with Uteke Cloud: current, outdated, replaced, missing; says which were edited here | `--dir` |
+| `uteke skill update <SLUG>...` | Install the newer approved version of pulled skills; an edited skill needs `--force` | `--all`, `--dir`, `--force`, `--dry-run` |
+| `uteke skill rollback <SLUG>` | Swap a pulled skill with the version the last update replaced (offline; run again to swap back) | `--dir` |
 
 ### Knowledge Graph
 
