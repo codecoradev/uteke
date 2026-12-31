@@ -157,6 +157,10 @@
 
 ### Docs
 
+- **What uteke does after a deletion or a correction, tested (#1882)** - `benchmarks/protocol/` runs four tests
+  of the Agent Memory Atlas in CI, with a presence check for every absence, and commits the result: 3 of 29 rows
+  pass. A plain `forget` or `supersede` does not stop the same text from coming back; `--reason wrong` does,
+  as a memory; a document that holds the text still returns it.
 - **The LongMemEval comparison chart and table are on the 470 answerable questions, with both metrics** -
   the README (English and Indonesian) chart, drawn by the new `benchmarks/longmemeval/scripts/make_comparison_chart.mjs`,
   shows any@5 and strict@5 for Uteke (98.3% / 87.9%), MemPalace raw (96.6% / 85.7%) and the BM25

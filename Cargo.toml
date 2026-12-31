@@ -7,6 +7,7 @@ members = [
     "crates/uteke-server",
     "crates/uteke-mcp",
     "crates/docgen",
+    "benchmarks/protocol",
 ]
 
 [workspace.package]
