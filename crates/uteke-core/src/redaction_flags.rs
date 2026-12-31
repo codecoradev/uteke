@@ -10,6 +10,11 @@ use crate::privacy::RedactionCount;
 /// content.
 const MASK_MARKER: &str = "[REDACTED:";
 
+/// Whether `text` holds masked content.
+pub(crate) fn has_mask(text: &str) -> bool {
+    text.contains(MASK_MARKER)
+}
+
 /// Merge `redacted: true` and `redactions` into `metadata`. `None` becomes a new
 /// object; a metadata value that is not an object is left alone (there is
 /// nowhere to merge), and the caller still learns of the redaction from the

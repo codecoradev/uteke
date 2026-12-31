@@ -3106,7 +3106,8 @@ mod document_edge_tests {
                 Some("parent-doc"),
                 true,
             )
-            .unwrap();
+            .unwrap()
+            .id;
         let other = mem(&u, "another fact from the same subtree");
         for (memory, document) in [(&m, &parent), (&m, &child), (&other, &child)] {
             u.link_memory_to_document(memory, document, EDGE_DERIVED_FROM)

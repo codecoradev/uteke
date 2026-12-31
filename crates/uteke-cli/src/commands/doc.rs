@@ -221,6 +221,13 @@ fn render_duplicates(r: &uteke_core::DocDuplicateReport) -> Vec<String> {
     lines
 }
 
+/// Say that the stored text differs from what was typed (#1880).
+fn print_masked(summary: Option<String>) {
+    if let Some(summary) = summary {
+        println!("  \u{26a0} Secrets masked in the stored text: {summary}");
+    }
+}
+
 /// Run document subcommands.
 pub(crate) fn run(
     cli: &Cli,
@@ -267,21 +274,23 @@ pub(crate) fn run(
 
             let tag_refs: Vec<&str> = tags.iter().map(|s| s.as_str()).collect();
             let parent_ref = parent.as_deref();
-            let id = uteke
-                .doc_upsert_with_parent(slug, &doc_title, &doc_content, &tag_refs, None, parent_ref)
+            let written = uteke
+                .doc_upsert_detailed(slug, &doc_title, &doc_content, &tag_refs, None, parent_ref)
                 .map_err(|e| format!("Failed to create document: {e}"))?;
 
             if cli.json {
                 let json = serde_json::json!({
-                    "id": id,
-                    "slug": slug,
+                    "id": written.id,
+                    "slug": written.slug,
                     "parent": parent,
+                    "redacted": !written.redactions.is_empty(),
                     "status": "created",
                 });
                 println!("{json}");
             } else {
-                println!("✓ Document '{slug}' created (id: {id})");
-                println!("  Title: {doc_title}");
+                println!("✓ Document '{}' created (id: {})", written.slug, written.id);
+                print_masked(written.redaction_summary());
+                println!("  Title: {}", written.title);
                 println!("  Size:  {} chars", doc_content.len());
                 if let Some(p) = parent {
                     println!("  Parent: {p}");
@@ -626,11 +635,13 @@ pub(crate) fn run(
             let meta_ref = meta_value.as_ref();
 
             let updated = uteke
-                .doc_update(id_or_slug, title_ref, content_ref, tag_refs, meta_ref)
+                .doc_update_detailed(id_or_slug, title_ref, content_ref, tag_refs, meta_ref)
                 .map_err(|e| format!("Failed to update document: {e}"))?;
 
             match updated {
-                Some(d) => {
+                Some(o) => {
+                    let masked = o.redaction_summary();
+                    let d = o.document;
                     let mut changed = Vec::new();
                     if title.is_some() {
                         changed.push("title");
@@ -653,12 +664,14 @@ pub(crate) fn run(
                                 "title": d.title,
                                 "version": d.version,
                                 "updated_fields": changed,
+                                "redacted": masked.is_some(),
                             })
                         );
                     } else {
                         println!("✓ Document '{id_or_slug}' updated (v{})", d.version);
                         println!("  Title: {}", d.title);
                         println!("  Fields: {}", changed.join(", "));
+                        print_masked(masked);
                     }
                 }
                 None => {
