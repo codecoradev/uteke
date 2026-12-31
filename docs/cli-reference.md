@@ -913,6 +913,23 @@ the file with `defer_embedding` (each call returns in seconds because no row is 
 the request, so a file larger than the body limit can be split into several calls), then run
 `uteke repair --reembed --limit N` on the server until nothing is left.
 
+### After changing the embedding model (`--reembed --force`)
+
+Vectors of two models cannot be compared, even when both have the same number of dimensions.
+The store therefore records which embedder made its vectors, and `uteke doctor` reports an
+error when the configured one is another. Stop `uteke-serve`, then re-embed everything once:
+
+```bash
+uteke repair --reembed --force
+```
+
+This replaces the vector of every memory and document chunk and nothing else, so on a large
+store it takes as long as importing it did. When the new model has another number of dimensions,
+uteke refuses to open the store; set `UTEKE_ALLOW_DIM_MISMATCH=1` for this one command. A run
+with a failed row reports it and does not count as complete: run it again. A store from before
+this check shows a warning in `uteke doctor` until the first complete run; if the model never
+changed, it can stay as it is.
+
 ### LLM fact extraction (`--extract`)
 
 Raw source material (chat transcripts, long notes, exported dumps) is noisy:
@@ -1220,7 +1237,7 @@ uteke guide
 | `uteke verify-checksums --binary <path>` | Verify binary integrity against SHA256 checksums |
 | `uteke repair` | Rebuild index from SQLite |
 | `uteke repair --rebuild` | Rebuild index from SQLite (explicit) |
-| `uteke repair --reembed` | Regenerate missing embeddings for memories without vectors (#906); `--limit N` stops after N rows were embedded and `--pause-ms MS` sleeps between rows (#1608) |
+| `uteke repair --reembed` | Regenerate missing embeddings for memories without vectors (#906); `--limit N` stops after N rows were embedded and `--pause-ms MS` sleeps between rows (#1608); `--force` re-embeds every row after a model change (#1842) |
 | `uteke namespace list` | List all namespaces with memory counts |
 | `uteke namespace stats <name>` | Show stats for a namespace |
 | `uteke namespace switch <name>` | Set default namespace in config |

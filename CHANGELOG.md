@@ -3,6 +3,13 @@
 ## [Unreleased]
 
 ### Added
+- **`uteke doctor` sees a changed embedding model; `uteke repair --reembed --force` fixes it (#1842)** - the
+  store records which model made its vectors (`embedding_meta` table, schema v30). A model swapped for another
+  of the same size passed the dimension check and quietly made recall worse; `doctor` now reports it as an
+  error. `--reembed --force` replaces the vector of every memory and document chunk and records the model when
+  no row failed. Stores from before this version show a warning in `doctor` until the first such run. `doctor`
+  also estimates how many memories are longer than the ~2048 tokens the model reads. A binary older than this
+  one refuses the upgraded store, so keep a backup before upgrading.
 - **Batched embedding (#1853)** - `Embedder::embed_batch(&[&str])` returns N vectors for N texts in order.
   The default calls `embed` per text; `OnnxEmbedder` pads texts of similar length into shared ORT runs (at most
   16 rows and 128 padded tokens per run, right padding with a zero attention mask) and matches single runs

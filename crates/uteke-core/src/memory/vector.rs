@@ -747,7 +747,6 @@ impl VectorIndex {
     /// Build the index from a list of (id, embedding) pairs.
     /// Used for migration from old HNSW or full rebuild.
     pub fn build(&mut self, items: &[(String, Vec<f32>)]) -> Result<(), Error> {
-        // Reset (same engine, fresh instance)
         // An empty rebuild keeps the index's CURRENT dimensionality: resetting
         // to DEFAULT_DIMS (768) broke the next insert of a non-768 embedder
         // after `repair()` on an empty store (#1332).
@@ -756,6 +755,16 @@ impl VectorIndex {
         } else {
             items[0].1.len()
         };
+        self.build_with_dims(dims, items)
+    }
+
+    /// [`Self::build`] for vectors that must be `dims` wide.
+    pub(crate) fn build_with_dims(
+        &mut self,
+        dims: usize,
+        items: &[(String, Vec<f32>)],
+    ) -> Result<(), Error> {
+        // Reset (same engine, fresh instance)
         self.engine = Engine::create(self.backend, dims)?;
         self.key_to_id.clear();
         self.id_to_key.clear();

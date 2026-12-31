@@ -4,7 +4,7 @@
 //! disagreement is an error at open with an actionable message, not a late and
 //! confusing failure at the first embedding. `UTEKE_ALLOW_DIM_MISMATCH=1`
 //! skips the check so a store can be opened with another backend to run
-//! `uteke repair`, which rebuilds the vectors.
+//! `uteke repair --reembed --force`, which replaces the vectors.
 
 use crate::Error;
 
@@ -41,8 +41,28 @@ pub(crate) fn verify(
         Some((what, found)) => Err(Error::Validation(format!(
             "Embedding dimension mismatch: {what} are {found}d but the '{backend}' backend produces {wanted}d. \
              Switch back to the backend (or `dims`) the store was built with, or rebuild its vectors with the new one: \
-             `UTEKE_ALLOW_DIM_MISMATCH=1 uteke repair`."
+             `UTEKE_ALLOW_DIM_MISMATCH=1 uteke repair --reembed --force`."
         ))),
+    }
+}
+
+/// Keep the vectors of one width, `prefer` when there are any of it. A re-embed
+/// that changed the width and did not finish leaves two (#1842); the rest stays
+/// findable by words until `uteke repair --reembed --force` completes.
+pub(crate) fn keep_one_width(items: &mut Vec<(String, Vec<f32>)>, prefer: usize) {
+    let width = if items.iter().any(|(_, v)| v.len() == prefer) {
+        prefer
+    } else {
+        items.first().map_or(prefer, |(_, v)| v.len())
+    };
+    let before = items.len();
+    items.retain(|(_, v)| v.len() == width);
+    if items.len() < before {
+        tracing::warn!(
+            "{} vectors are not {width}d and were left out of the index; \
+             run `uteke repair --reembed --force`",
+            before - items.len()
+        );
     }
 }
 

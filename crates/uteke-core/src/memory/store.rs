@@ -223,6 +223,15 @@ CREATE TABLE IF NOT EXISTS observations (
     namespace    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_observations_status ON observations(status, session_id);
+
+-- v30: which embedder produced the persisted vectors (#1842). Fresh DBs are
+-- stamped at the current version without running migrations, so the table
+-- lives here AND in migration v29_to_v30 for existing databases.
+CREATE TABLE IF NOT EXISTS embedding_meta (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 "#;
 
 /// Indexes that depend on migration-added columns.
@@ -241,7 +250,7 @@ pub(super) const SCHEMA_INDEXES: &[&str] = &[
 ];
 
 /// Current schema version. Increment when adding migrations.
-pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 29;
+pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 30;
 
 /// Persistent SQLite store for memories.
 pub struct Store {
@@ -2236,6 +2245,31 @@ mod tests {
             |r| r.get(0),
         )
         .unwrap()
+    }
+
+    /// #1842: a v29 store (no `embedding_meta`) reopens at the current version
+    /// with the table, its rows, and no claim about who embedded them.
+    #[test]
+    fn test_migration_v30_adds_embedding_meta() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v29.db");
+        let path = path.to_str().unwrap();
+        {
+            let store = Store::open(path).unwrap();
+            store
+                .insert(&make_test_memory("old", "legacy memory", &[]))
+                .unwrap();
+            store
+                .conn
+                .execute_batch("DROP TABLE embedding_meta; UPDATE schema_version SET version = 29;")
+                .unwrap();
+        }
+        let store = Store::open(path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), CURRENT_SCHEMA_VERSION);
+        assert!(store.get_by_id("old").unwrap().is_some());
+        assert_eq!(store.embedding_identity().unwrap(), None);
+        store.set_embedding_identity("m:3").unwrap();
+        assert_eq!(store.embedding_identity().unwrap().as_deref(), Some("m:3"));
     }
 
     /// #1846: a v28 store (no `memory_document_edges`) reopens at the current
