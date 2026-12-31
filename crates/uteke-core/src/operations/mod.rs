@@ -127,7 +127,7 @@ impl UpdateOutcome {
     }
 }
 
-pub(crate) fn redaction_summary(redactions: &[crate::privacy::RedactionCount]) -> Option<String> {
+fn redaction_summary(redactions: &[crate::privacy::RedactionCount]) -> Option<String> {
     (!redactions.is_empty()).then(|| {
         redactions
             .iter()
@@ -135,6 +135,13 @@ pub(crate) fn redaction_summary(redactions: &[crate::privacy::RedactionCount]) -
             .collect::<Vec<_>>()
             .join(", ")
     })
+}
+
+/// [`RememberOutcome::redaction_summary`] for the document outcomes.
+pub(crate) fn summarize_redactions(
+    redactions: &[crate::privacy::RedactionCount],
+) -> Option<String> {
+    redaction_summary(redactions)
 }
 
 impl RememberOutcome {

@@ -33,14 +33,14 @@ pub struct DocUpdateOutcome {
 impl DocWriteOutcome {
     /// What was masked, for a human: `github-token x1`. `None` when nothing was.
     pub fn redaction_summary(&self) -> Option<String> {
-        crate::operations::redaction_summary(&self.redactions)
+        crate::operations::summarize_redactions(&self.redactions)
     }
 }
 
 impl DocUpdateOutcome {
     /// See [`DocWriteOutcome::redaction_summary`].
     pub fn redaction_summary(&self) -> Option<String> {
-        crate::operations::redaction_summary(&self.redactions)
+        crate::operations::summarize_redactions(&self.redactions)
     }
 }
 
