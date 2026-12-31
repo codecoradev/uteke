@@ -91,7 +91,8 @@ fn a_rebuild_keeps_the_vector_of_an_edited_memory() {
     assert_eq!(u.get_by_id(&id).unwrap().unwrap().embedding, expected);
     u.repair().unwrap();
     let hit = u.index.read().unwrap().search(&expected, 1, 50);
-    assert!(hit[0].1.abs() < 1e-5, "distance {}", hit[0].1);
+    // Near zero, not zero: the vecq backend stores vectors quantized.
+    assert!(hit[0].1.abs() < 0.05, "distance {}", hit[0].1);
 }
 
 #[test]
