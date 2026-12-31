@@ -59,6 +59,16 @@ impl FallbackEmbedder {
 }
 
 impl Embedder for FallbackEmbedder {
+    fn load(&self) -> Result<(), Error> {
+        match (self.primary.load(), &self.fallback) {
+            (Err(e), Some(cloud)) => {
+                tracing::warn!("Primary embedder did not load: {e}. The cloud fallback serves.");
+                cloud.load()
+            }
+            (result, _) => result,
+        }
+    }
+
     fn caches_results(&self) -> bool {
         self.primary.caches_results()
     }
@@ -100,6 +110,14 @@ impl Embedder for FallbackEmbedder {
         }
     }
 
+    fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, Error> {
+        match self.primary.embed_batch(texts) {
+            // One text at a time, each with its own fallback.
+            Err(_) if self.fallback.is_some() => texts.iter().map(|t| self.embed(t)).collect(),
+            result => result,
+        }
+    }
+
     fn dims(&self) -> usize {
         self.primary.dims()
     }
@@ -114,6 +132,14 @@ impl Embedder for FallbackEmbedder {
             Some(_) => "fallback(onnx→cloud)",
             None => self.primary.name(),
         }
+    }
+
+    fn embed_primary(&self, text: &str) -> Result<Vec<f32>, Error> {
+        self.primary.embed_primary(text)
+    }
+
+    fn model_identity(&self) -> String {
+        self.primary.model_identity()
     }
 
     fn identity(&self) -> String {
@@ -196,6 +222,8 @@ mod tests {
         let fb = FallbackEmbedder::new(primary, Some(fallback)).unwrap();
         let result = fb.embed("hello").unwrap();
         assert_eq!(result.len(), 768);
+        // A forced re-embed must not mix in the other model (#1842).
+        assert!(fb.embed_primary("hello").is_err());
     }
 
     #[test]

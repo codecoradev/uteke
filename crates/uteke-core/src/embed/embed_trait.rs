@@ -22,6 +22,14 @@ pub trait Embedder: Send + Sync {
     /// Embed a text string, returning an f32 vector.
     fn embed(&self, text: &str) -> Result<Vec<f32>, Error>;
 
+    /// Embed several texts: N in, N out, order preserved. The default calls
+    /// [`Embedder::embed`] for each text; a backend that can run them
+    /// together (the ONNX engine pads them into batched runs, #1853)
+    /// overrides it.
+    fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, Error> {
+        texts.iter().map(|t| self.embed(t)).collect()
+    }
+
     /// Embedding dimensions (e.g., 768 for EmbeddingGemma).
     fn dims(&self) -> usize;
 
@@ -41,10 +49,41 @@ pub trait Embedder: Send + Sync {
         format!("{}:{}", self.name(), self.dims())
     }
 
+    /// Load what the first `embed` would load (the ONNX session and
+    /// tokenizer), so that call is fast. Nothing to do for a backend without a
+    /// local model.
+    fn load(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
+    /// The model behind the vectors, for telling whether two sets of vectors
+    /// can be compared (#1842). Unlike [`Embedder::identity`] it does not name
+    /// the endpoint or a fallback: moving a server does not make vectors stale.
+    fn model_identity(&self) -> String {
+        format!("{}:{}", self.name(), self.dims())
+    }
+
+    /// [`Embedder::embed`] by the model that [`Embedder::model_identity`] names,
+    /// never by a fallback or from a cache.
+    fn embed_primary(&self, text: &str) -> Result<Vec<f32>, crate::Error> {
+        self.embed(text)
+    }
+
     /// Whether `embed` remembers its results, so a second call for the same
     /// text is a cache hit. Only then is embedding ahead of time useful
     /// ([`crate::EmbeddingWarmer`]); otherwise it would just do the work twice.
     fn caches_results(&self) -> bool {
         false
     }
+}
+
+/// Where the ONNX backend finds its files. An empty field falls back to the
+/// environment (`UTEKE_HOME`, `ORT_LIB_PATH`), then to the default (#1855).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OnnxPaths {
+    /// The uteke home; the model lives in `<home>/models`.
+    pub home: Option<std::path::PathBuf>,
+    /// The ONNX Runtime library file, or its directory. The library is loaded
+    /// once per process: the first engine that loads a model decides.
+    pub ort_lib: Option<std::path::PathBuf>,
 }

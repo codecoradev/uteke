@@ -65,6 +65,9 @@ pub const MAX_PACKAGE_FILES: usize = 200;
 pub const MAX_FILE_BYTES: u64 = 1 << 20;
 /// Bytes of a whole package (tole's limit, 4 MiB).
 pub const MAX_PACKAGE_BYTES: u64 = 4 << 20;
+/// Where the CLI keeps the version an update replaced, inside a skills
+/// directory. Discovery skips it: those are not skills in use.
+pub const PREVIOUS_DIR: &str = ".uteke-previous";
 /// Directory entries (files and directories, any depth) one package walk
 /// visits (tole's limit), so a tree of countless empty directories is refused
 /// before it costs a long walk.
@@ -116,7 +119,7 @@ pub struct SkillPackage {
 }
 
 /// Why a directory could not be read as a skill package.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct PackageRejection {
     pub path: String,
     pub reason: String,
@@ -230,7 +233,7 @@ pub fn discover_skills(root: &Path) -> Result<Discovery, String> {
             let Ok(ft) = entry.file_type() else { continue };
             // `file_type` does not follow links: a link to a directory is a
             // symlink here and is skipped.
-            if ft.is_dir() && entry.file_name() != ".git" {
+            if ft.is_dir() && entry.file_name() != ".git" && entry.file_name() != PREVIOUS_DIR {
                 subdirs.push(entry.path());
             }
             // Bound the directory listing itself.
@@ -440,21 +443,134 @@ pub fn manifest(files: &[PackageFile]) -> Vec<ManifestEntry> {
 /// The top-level keys of a `SKILL.md` frontmatter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frontmatter {
-    /// Top-level `key: value` pairs, values unquoted. A key with a nested
+    /// Top-level `key: value` pairs, values unquoted. A list of plain items
+    /// is one value, the items joined with `, `. A key with any other nested
     /// block (`metadata:`) has an empty value; the block is skipped.
     pub fields: BTreeMap<String, String>,
+    /// The keys whose nested block was skipped, in file order (#1894).
+    pub skipped: Vec<String>,
+    /// The keys whose value is a list, in file order.
+    pub lists: Vec<String>,
+}
+
+/// What the lines below a key mean for its value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Below {
+    /// Continuation lines of a plain (`' '`) or literal (`'\n'`) scalar.
+    Joined(char),
+    /// Nothing yet: a list or a nested block may start.
+    Open,
+    /// A list of plain items.
+    List,
+    /// A nested block, not read.
+    Skipped,
+}
+
+struct FrontmatterKey {
+    name: String,
+    value: String,
+    below: Below,
+}
+
+impl FrontmatterKey {
+    /// One non-blank line below the key, trimmed.
+    fn below(&mut self, piece: &str) {
+        match self.below {
+            Below::Joined(sep) => {
+                if !self.value.is_empty() {
+                    self.value.push(sep);
+                }
+                self.value.push_str(piece);
+            }
+            Below::Skipped => {}
+            Below::Open | Below::List => {
+                if piece.starts_with('#') {
+                    return;
+                }
+                match list_item(piece).map(without_comment) {
+                    Some(item) if is_plain_item(item) => {
+                        let item = unquote(item);
+                        if !self.value.is_empty() && !item.is_empty() {
+                            self.value.push_str(", ");
+                        }
+                        self.value.push_str(&item);
+                        self.below = Below::List;
+                    }
+                    _ => {
+                        self.value.clear();
+                        self.below = Below::Skipped;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The text of a `- item` line, `None` for any other line.
+fn list_item(line: &str) -> Option<&str> {
+    if line == "-" {
+        return Some("");
+    }
+    line.strip_prefix("- ").map(str::trim)
+}
+
+/// Where the quoted scalar that opens `item` ends (after its closing quote);
+/// `None` when it is not quoted or not closed.
+fn quoted_end(item: &str) -> Option<usize> {
+    let quote = item.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let mut chars = item.char_indices().skip(1).peekable();
+    while let Some((i, c)) = chars.next() {
+        if c == '\\' && quote == '"' {
+            chars.next();
+        } else if c == quote {
+            // `''` inside single quotes is one quote, not the end.
+            if quote == '\'' && chars.peek().is_some_and(|(_, n)| *n == quote) {
+                chars.next();
+                continue;
+            }
+            return Some(i + 1);
+        }
+    }
+    None
+}
+
+/// `item` without a trailing ` # comment`; a `#` inside quotes or a word stays.
+fn without_comment(item: &str) -> &str {
+    let from = quoted_end(item).unwrap_or(0);
+    let rest = &item[from..];
+    if from == 0 && rest.starts_with('#') {
+        return "";
+    }
+    match rest.find(" #") {
+        Some(i) => item[..from + i].trim_end(),
+        None => item,
+    }
+}
+
+/// `false` for a list item that is itself a list, a mapping, a flow collection
+/// or a block scalar: joining those would invent a value.
+fn is_plain_item(item: &str) -> bool {
+    if item.starts_with(['"', '\'']) {
+        // `"key": value` is a mapping, not a quoted item.
+        return quoted_end(item) == Some(item.len());
+    }
+    !(item.starts_with(['[', '{', '>', '|'])
+        || list_item(item).is_some()
+        || item.contains(": ")
+        || item.ends_with(':'))
 }
 
 /// Parse the frontmatter of `text`: `---` on the first line, `key: value`
 /// lines, `---` on a line of its own. Plain, single- and double-quoted
-/// scalars and the `>` / `|` block scalars are understood; anything nested is
-/// skipped. This is deliberately not a YAML parser: it reads the keys a skill
+/// scalars, the `>` / `|` block scalars and lists of plain items (indented or
+/// not, joined with `, `) are understood; anything else nested is skipped and
+/// named in [`Frontmatter::skipped`]. This is deliberately not a YAML parser: it reads the keys a skill
 /// needs and reports what it cannot.
 ///
 /// # Errors
 ///
 /// A message when there is no frontmatter, it is not closed within 16 KiB, or
-/// a line is not `key: value`.
+/// a line is neither `key: value` nor an item of the list above it.
 pub fn parse_frontmatter(text: &str) -> Result<Frontmatter, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.split('\n');
@@ -464,8 +580,20 @@ pub fn parse_frontmatter(text: &str) -> Result<Frontmatter, String> {
     }
     let mut consumed = first.len() + 1;
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
-    // key, value, literal block (`|`), takes continuation lines
-    let mut current: Option<(String, String, bool, bool)> = None;
+    let mut skipped: Vec<String> = Vec::new();
+    let mut lists: Vec<String> = Vec::new();
+    let mut current: Option<FrontmatterKey> = None;
+    let mut keep = |key: Option<FrontmatterKey>| {
+        if let Some(k) = key {
+            if k.below == Below::Skipped {
+                skipped.push(k.name.clone());
+            }
+            if k.below == Below::List {
+                lists.push(k.name.clone());
+            }
+            fields.insert(k.name, k.value);
+        }
+    };
     let mut closed = false;
     for raw in lines {
         consumed += raw.len() + 1;
@@ -481,23 +609,25 @@ pub fn parse_frontmatter(text: &str) -> Result<Frontmatter, String> {
         if indented || line.trim().is_empty() {
             // A continuation of a block or plain multi-line scalar, or a
             // nested block we skip.
-            if let Some((_, value, block, takes)) = current.as_mut() {
-                let piece = line.trim();
-                if *takes && !piece.is_empty() {
-                    if !value.is_empty() {
-                        value.push(if *block { '\n' } else { ' ' });
-                    }
-                    value.push_str(piece);
-                }
+            if let Some(key) = current.as_mut()
+                && !line.trim().is_empty()
+            {
+                key.below(line.trim());
             }
             continue;
         }
         if line.trim_start().starts_with('#') {
             continue;
         }
-        if let Some((k, v, _, _)) = current.take() {
-            fields.insert(k, v);
+        // YAML allows the items of a list at the column of its key.
+        if list_item(line.trim_end()).is_some()
+            && let Some(key) = current.as_mut()
+            && !matches!(key.below, Below::Joined(_))
+        {
+            key.below(line.trim());
+            continue;
         }
+        keep(current.take());
         let Some((key, value)) = line.split_once(':') else {
             return Err(format!("frontmatter line is not 'key: value': {line}"));
         };
@@ -506,22 +636,29 @@ pub fn parse_frontmatter(text: &str) -> Result<Frontmatter, String> {
             return Err(format!("frontmatter line has no key: {line}"));
         }
         let value = value.trim();
-        let (value, block, takes) = if matches!(value, ">" | ">-" | ">+" | "|" | "|-" | "|+") {
-            (String::new(), value.starts_with('|'), true)
-        } else {
-            // A plain scalar may continue on indented lines; an empty value
-            // opens a nested block, which is skipped.
-            (unquote(value), false, !value.is_empty())
+        let (value, below) = match value {
+            "|" | "|-" | "|+" => (String::new(), Below::Joined('\n')),
+            ">" | ">-" | ">+" => (String::new(), Below::Joined(' ')),
+            // An empty value (or only a comment) opens a list or a nested
+            // block; a plain scalar may continue on indented lines.
+            v if v.is_empty() || v == "#" || v.starts_with("# ") => (String::new(), Below::Open),
+            v => (unquote(v), Below::Joined(' ')),
         };
-        current = Some((key.to_string(), value, block, takes));
+        current = Some(FrontmatterKey {
+            name: key.to_string(),
+            value,
+            below,
+        });
     }
-    if let Some((k, v, _, _)) = current.take() {
-        fields.insert(k, v);
-    }
+    keep(current.take());
     if !closed {
         return Err("frontmatter is not closed: no closing '---' line".into());
     }
-    Ok(Frontmatter { fields })
+    Ok(Frontmatter {
+        fields,
+        skipped,
+        lists,
+    })
 }
 
 fn unquote(v: &str) -> String {
@@ -580,7 +717,8 @@ pub struct SkillMeta {
 /// Errors (the skill is invalid): no or unclosed frontmatter, no `name`, a
 /// `name` that is not a slug or differs from the directory name, no or
 /// over-long `description`. Warnings: an empty body, an over-long
-/// `compatibility`.
+/// `compatibility`, a nested block that is not read (`metadata`, a mapping by
+/// the Agent Skills spec, is expected and not reported).
 pub fn lint_skill(slug: &str, skill_md: &str) -> (SkillMeta, Vec<LintIssue>) {
     let mut issues = Vec::new();
     let fm = match parse_frontmatter(skill_md) {
@@ -616,6 +754,13 @@ pub fn lint_skill(slug: &str, skill_md: &str) -> (SkillMeta, Vec<LintIssue>) {
             }
         }
     }
+    for key in fm.lists.iter().filter(|k| is_text_key(k)) {
+        issues.push(issue(
+            Severity::Error,
+            "list-not-text",
+            format!("'{key}' must be one text value, not a list"),
+        ));
+    }
     let description = fm.fields.get("description").map(|s| s.trim().to_string());
     match description.as_deref() {
         None | Some("") => issues.push(issue(
@@ -644,6 +789,15 @@ pub fn lint_skill(slug: &str, skill_md: &str) -> (SkillMeta, Vec<LintIssue>) {
             ));
         }
     }
+    for key in fm.skipped.iter().filter(|k| *k != "metadata") {
+        issues.push(issue(
+            Severity::Warning,
+            "nested-block-skipped",
+            format!(
+                "the nested block under '{key}' is not read; use one value or a list of plain items"
+            ),
+        ));
+    }
     if skill_md_body_is_blank(skill_md) {
         issues.push(issue(
             Severity::Warning,
@@ -658,6 +812,11 @@ pub fn lint_skill(slug: &str, skill_md: &str) -> (SkillMeta, Vec<LintIssue>) {
         },
         issues,
     )
+}
+
+/// The keys other agents read as one text value.
+fn is_text_key(key: &str) -> bool {
+    matches!(key, "name" | "description" | "compatibility")
 }
 
 fn skill_md_body_is_blank(text: &str) -> bool {
@@ -856,6 +1015,86 @@ mod tests {
         // CRLF and BOM are fine.
         let fm = parse_frontmatter("\u{feff}---\r\nname: x\r\n---\r\nbody").unwrap();
         assert_eq!(fm.fields["name"], "x");
+    }
+
+    /// #1894: a list is the value of its key, at the key's column or indented.
+    #[test]
+    fn a_list_under_a_key_is_its_value() {
+        let parse = |block: &str| {
+            parse_frontmatter(&format!("---\nname: x\n{block}license: MIT\n---\nb")).unwrap()
+        };
+        for (block, want) in [
+            ("tools:\n- Read\n- Write\n", "Read, Write"),
+            ("tools:\n  - Read\n  - Write\n", "Read, Write"),
+            (
+                "tools: # allowed\n  # comment\n  - \"Bash(git: *)\"\n\n  - Read # ro\n",
+                "Bash(git: *), Read",
+            ),
+            ("tools:\r\n- Read\r\n- Write\r\n", "Read, Write"),
+            ("tools:\n", ""),
+        ] {
+            let fm = parse(block);
+            assert_eq!(fm.fields["tools"], want, "{block}");
+            assert!(fm.skipped.is_empty(), "{block}");
+            assert_eq!(fm.fields["license"], "MIT", "{block}");
+        }
+        // Anything deeper is skipped, whole, and says so.
+        for block in [
+            "tools:\n  a: 1\n  - Read\n",
+            "tools:\n- Read\n- name: Write\n  mode: rw\n",
+            "tools:\n- - Read\n",
+            "tools:\n- [Read]\n",
+        ] {
+            let fm = parse(block);
+            assert_eq!(fm.fields["tools"], "", "{block}");
+            assert_eq!(fm.skipped, ["tools"], "{block}");
+            assert_eq!(fm.fields["license"], "MIT", "{block}");
+        }
+        // An item below a key that has a value, or below nothing, is an error.
+        assert!(parse_frontmatter("---\nname: x\n- Read\n---\n").is_err());
+        assert!(parse_frontmatter("---\n- Read\n---\n").is_err());
+    }
+
+    #[test]
+    fn lint_warns_about_a_nested_block_it_does_not_read() {
+        let lint = |block: &str| {
+            lint_skill(
+                "demo",
+                &format!("---\nname: demo\ndescription: d\n{block}---\nb"),
+            )
+            .1
+        };
+        assert!(lint("allowed-tools:\n- Read\n").is_empty());
+        let w = lint("compatibility:\n- any\n");
+        assert_eq!(w[0].code, "list-not-text");
+        assert!(!is_valid(&w));
+        assert!(lint("metadata:\n  version: 1\n").is_empty());
+        let w = lint("hooks:\n  stop:\n    - run\n");
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[0].code, "nested-block-skipped");
+        assert!(w[0].message.contains("'hooks'"));
+        assert!(is_valid(&w));
+    }
+
+    #[test]
+    fn list_items_lose_their_comment_and_a_quoted_key_is_a_mapping() {
+        let value = |block: &str| {
+            let fm = parse_frontmatter(&format!("---\nk:\n{block}---\n")).unwrap();
+            (fm.fields["k"].clone(), fm.skipped)
+        };
+        assert_eq!(
+            value(
+                "- Bash # note: read only\n- \"a # b\" # c\n- C#\n- 'it''s # d'\n- \"C:\\\\\" # e\n"
+            )
+            .0,
+            "Bash, a # b, C#, it's # d, C:\\"
+        );
+        assert_eq!(
+            value("- \"name\": \"Write\"\n"),
+            (String::new(), vec!["k".into()])
+        );
+        let fm = parse_frontmatter("---\ndescription: #1 tool\n---\n").unwrap();
+        assert_eq!(fm.fields["description"], "#1 tool");
     }
 
     #[test]

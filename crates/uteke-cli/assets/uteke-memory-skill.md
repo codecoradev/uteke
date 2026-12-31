@@ -5,7 +5,7 @@ description: "Persistent memory engine for AI agents via the uteke CLI — remem
 # Uteke Memory Skill
 
 Persistent memory engine for AI agents via the `uteke` CLI.
-Version: **0.24.2** — SQLite + HNSW vector index (usearch default, or vecq) + FTS5 hybrid search (RRF k=60); `fusion` (weighted RRF of the vector and hybrid rankings) is the default recall strategy since 0.16.0. `unsafe_code = "deny"` workspace-wide (only test modules that change env vars opt out).
+Version: **0.25.0** — SQLite + HNSW vector index (usearch default, or vecq) + FTS5 hybrid search (RRF k=60); `fusion` (weighted RRF of the vector and hybrid rankings) is the default recall strategy since 0.16.0. `unsafe_code = "deny"` workspace-wide (only test modules that change env vars opt out).
 
 > This skill ships with each release — its version tracks the CLI version
 > (a CI gate fails when they drift, see `skill-version-parity` test).
@@ -74,6 +74,11 @@ Version: **0.24.2** — SQLite + HNSW vector index (usearch default, or vecq) + 
 | `uteke skill lint [DIR]` | Check SKILL.md frontmatter (a directory, or the indexed library) | |
 | `uteke skill approve <SLUG>@<HASH>` | Record the approved package hash, the trust anchor clients check before loading | `--actor` |
 | `uteke skill record <SLUG> <EVENT>` | Count recalled / loaded / succeeded / failed on the current version | |
+| `uteke skill push <DIR>` | Upload the skills under a directory to Uteke Cloud as drafts (needs `UTEKE_BASE_URL` + `UTEKE_CLOUD_TOKEN`; an admin approves in Cloud); lint first, hash must match Cloud's | `--dry-run` |
+| `uteke skill pull <SLUG>` | Download the approved version from Uteke Cloud into `<dir>/<slug>`, written only when its package hash equals `approved_hash` | `--dir`, `--force` |
+| `uteke skill outdated` | Compare the skills pulled into a directory with Uteke Cloud: current, outdated, replaced, missing; says which were edited here | `--dir` |
+| `uteke skill update <SLUG>...` | Install the newer approved version of pulled skills; an edited skill needs `--force` | `--all`, `--dir`, `--force`, `--dry-run` |
+| `uteke skill rollback <SLUG>` | Swap a pulled skill with the version the last update replaced (offline; run again to swap back) | `--dir` |
 
 ### Knowledge Graph
 

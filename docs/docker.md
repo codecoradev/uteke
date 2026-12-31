@@ -169,15 +169,15 @@ docker run -v /path/to/uteke:/data ...
 ```
 
 The volume contains:
-- `uteke.db` — SQLite database (memories, metadata, FTS5)
-- `uteke_index.usearch` — HNSW vector index (default engine)
-- `uteke_index.vecq` — quantized index (created if you switch engines)
-- `uteke_index.keys` — Index key mapping
+- `uteke.db`: SQLite database (memories, metadata, FTS5)
+- `uteke_index.usearch`: HNSW vector index (default engine)
+- `uteke_index.vecq`: quantized index (created if you switch engines)
+- `uteke_index.keys`: Index key mapping
 - `models/embeddinggemma-q4/` — ONNX embedding model (~200MB; only with the `onnx` backend)
 
 ### Choosing the vector engine (v0.17.0+)
 
-Both engines ship in the image. Pick one via env var — switching leaves your
+Both engines ship in the image. Pick one via env var. Switching leaves your
 data untouched; the new engine rebuilds its index from SQLite on the next start:
 
 ```yaml
@@ -192,8 +192,8 @@ pure Rust) builds indexes ~16x faster with ~3x smaller files. See
 ## Multi-Architecture
 
 Images are built for:
-- `linux/amd64` — Intel/AMD servers
-- `linux/arm64` — Apple Silicon, ARM servers (Ampere, Graviton)
+- `linux/amd64`: Intel/AMD servers
+- `linux/arm64`: Apple Silicon, ARM servers (Ampere, Graviton)
 
 Docker automatically pulls the correct architecture.
 

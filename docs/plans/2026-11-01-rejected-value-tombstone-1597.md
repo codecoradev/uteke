@@ -20,6 +20,8 @@ Forgetting is not durable. A value that was forgotten because it was wrong can c
 | Import of a backup | The row is skipped and counted as `rejected_tombstone` (like `rejected_secret`); the import goes on. A `--full` bundle carries the tombstones. |
 | Matching | Exact text after normalisation: NFKC, case folding, whitespace collapsed and trimmed, invisible characters (zero-width, soft hyphen, BOM) removed. No vector similarity, so no false positives; a paraphrase is not caught. |
 
+Later addition (#1911): an ordinary forget still does not block writing the value again, but the capture queue no longer brings it back by itself. It leaves a mark in `forgotten_values` that only extraction reads and that any deliberate write removes.
+
 ## 3. Design
 
 ### 3.1 Storage (schema v23, additive)
@@ -55,7 +57,7 @@ The check runs in `commit_memory`, the single write tail of `remember`, room rem
 
 - `uteke tombstone list` shows hash prefix, reason, preview and date.
 - `uteke tombstone remove <hash-prefix | memory-id>` deletes one.
-- `uteke promote <id>` (restore a deprecated memory) also removes that memory's tombstone: restoring a value is the explicit statement that it is not wrong.
+- `uteke lifecycle promote <memory-id>` (restore a deprecated memory) also removes that memory's tombstone: restoring a value is the explicit statement that it is not wrong.
 
 ### 3.5 Export / import
 

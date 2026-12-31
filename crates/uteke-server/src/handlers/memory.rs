@@ -119,6 +119,18 @@ pub(super) fn post_recall(c: &mut Call) -> Response<Cursor<Vec<u8>>> {
                         ctx.ok_response_for(req, &results)
                     }
                 }
+                // Paged recall (#1868): {results, next_cursor}. `next_cursor`
+                // is absent (not null) on the last page.
+                Ok(uteke_core::recall_exec::RecallOutput::Paged {
+                    results,
+                    next_cursor,
+                }) => {
+                    let mut body = serde_json::json!({ "results": results });
+                    if let Some(c) = next_cursor {
+                        body["next_cursor"] = serde_json::json!(c);
+                    }
+                    ctx.ok_response_for(req, &body)
+                }
             }
         }
         Err(e) => ctx.error_response_for(req, 400, e),

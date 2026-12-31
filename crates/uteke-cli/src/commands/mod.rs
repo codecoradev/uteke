@@ -4,6 +4,7 @@ mod aging;
 mod anchor;
 pub(crate) mod bench;
 mod capture;
+pub(crate) mod cloud;
 mod contradictions;
 mod doc;
 mod dream;
@@ -230,10 +231,12 @@ pub(crate) fn run_command(cli: &Cli, uteke: &mut Uteke, config: &Config) -> Resu
             reembed,
             limit,
             pause_ms,
+            force,
         } => {
             let reembed = reembed.then(|| uteke_core::ReembedOptions {
                 limit: *limit,
                 pause: std::time::Duration::from_millis(*pause_ms),
+                force: *force,
             });
             maintenance::run_repair(cli, uteke, *rebuild, reembed, config)
         }

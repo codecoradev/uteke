@@ -137,6 +137,13 @@ fn redaction_summary(redactions: &[crate::privacy::RedactionCount]) -> Option<St
     })
 }
 
+/// [`RememberOutcome::redaction_summary`] for the document outcomes.
+pub(crate) fn summarize_redactions(
+    redactions: &[crate::privacy::RedactionCount],
+) -> Option<String> {
+    redaction_summary(redactions)
+}
+
 impl RememberOutcome {
     /// Whether the privacy filter masked anything in the stored content.
     pub fn redacted(&self) -> bool {

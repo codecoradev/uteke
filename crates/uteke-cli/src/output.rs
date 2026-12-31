@@ -375,11 +375,12 @@ pub(crate) fn print_room_search_human(hits: &[uteke_core::RoomSearchHit]) {
             format!("  {}", hit.room_name)
         };
         println!("  {}. {}{}", i + 1, hit.room_id, name);
-        println!(
-            "     {} memories, updated {}",
-            hit.memory_count,
-            hit.updated_at.get(..19).unwrap_or(&hit.updated_at)
-        );
+        // Empty when the remote does not track it (Uteke Cloud).
+        let updated = match hit.updated_at.get(..19).unwrap_or(&hit.updated_at) {
+            "" => String::new(),
+            at => format!(", updated {at}"),
+        };
+        println!("     {} memories{updated}", hit.memory_count);
         if let Some(description) = &hit.description {
             println!("     {description}");
         }

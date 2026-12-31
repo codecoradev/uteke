@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use super::Embedder;
+use super::{Embedder, OnnxPaths};
 use crate::{EmbeddingSettings, Error, FallbackSettings};
 
 /// A construction failure, and whether `ensure_embedder` should remember it.
@@ -49,11 +49,13 @@ pub(crate) struct Plan<'a> {
     /// `UTEKE_ALLOW_DIM_MISMATCH=1`: let a store be opened with another
     /// backend so `uteke repair` can rebuild its vectors.
     pub allow_dim_mismatch: bool,
+    /// Where the ONNX backend finds its files.
+    pub paths: &'a OnnxPaths,
 }
 
 /// Build the embedder for `plan`: primary, dimension check, cache, fallback.
 pub(crate) fn build(plan: &Plan<'_>) -> Result<Box<dyn Embedder>, BuildError> {
-    let primary = build_primary(plan.backend, plan.settings)?;
+    let primary = build_primary(plan.backend, plan.settings, plan.paths)?;
     check_dims(
         primary.as_ref(),
         plan.index_dims,
@@ -70,9 +72,10 @@ pub(crate) fn build(plan: &Plan<'_>) -> Result<Box<dyn Embedder>, BuildError> {
 pub(crate) fn build_primary(
     backend: &str,
     settings: &EmbeddingSettings,
+    paths: &OnnxPaths,
 ) -> Result<Box<dyn Embedder>, BuildError> {
     match backend {
-        "onnx" | "" => onnx(),
+        "onnx" | "" => onnx(paths),
         "custom" => Err(BuildError::uncached(Error::generic(
             "Custom embedder backend set but no embedder was provided",
         ))),
@@ -85,14 +88,14 @@ pub(crate) fn build_primary(
 }
 
 #[cfg(feature = "onnx")]
-fn onnx() -> Result<Box<dyn Embedder>, BuildError> {
-    super::OnnxEmbedder::new()
+fn onnx(paths: &OnnxPaths) -> Result<Box<dyn Embedder>, BuildError> {
+    super::OnnxEmbedder::with_paths(super::OnnxOptions::default(), paths.clone())
         .map(|e| Box::new(e) as Box<dyn Embedder>)
         .map_err(|e| BuildError::cached(e, true))
 }
 
 #[cfg(not(feature = "onnx"))]
-fn onnx() -> Result<Box<dyn Embedder>, BuildError> {
+fn onnx(_: &OnnxPaths) -> Result<Box<dyn Embedder>, BuildError> {
     Err(BuildError::uncached(Error::embed_msg(
         "ONNX embedding backend requested but 'onnx' feature is disabled at compile time. \
          Rebuild with --features onnx or use openai/ollama backend.",
@@ -152,7 +155,7 @@ pub(crate) fn check_dims(
     if index_dims != backend_dims && !allow_mismatch {
         return Err(Error::Validation(format!(
             "Embedding dimension mismatch: index has {index_dims}d vectors but backend '{backend}' produces {backend_dims}d. \
-             Rebuild the index (`UTEKE_ALLOW_DIM_MISMATCH=1 uteke repair`) or switch backend."
+             Replace the vectors (`UTEKE_ALLOW_DIM_MISMATCH=1 uteke repair --reembed --force`) or switch backend."
         )));
     }
     Ok(())
@@ -241,28 +244,38 @@ mod tests {
 
     #[test]
     fn each_backend_arm_builds_on_its_own() {
-        let o = build_primary("openai", &settings("", 0)).ok().unwrap();
+        let o = build_primary("openai", &settings("", 0), &OnnxPaths::default())
+            .ok()
+            .unwrap();
         assert_eq!(o.name(), "openai");
         assert_eq!(o.dims(), super::super::openai::DEFAULT_DIMS);
-        let o = build_primary("openai", &settings("m", 99)).ok().unwrap();
+        let o = build_primary("openai", &settings("m", 99), &OnnxPaths::default())
+            .ok()
+            .unwrap();
         assert_eq!(o.dims(), 99);
-        let o = build_primary("ollama", &settings("", 0)).ok().unwrap();
+        let o = build_primary("ollama", &settings("", 0), &OnnxPaths::default())
+            .ok()
+            .unwrap();
         assert_eq!(o.name(), "ollama");
         assert_eq!(o.dims(), super::super::ollama::DEFAULT_DIMS);
     }
 
     #[test]
     fn an_openai_arm_without_a_key_fails_transiently() {
-        let e = build_primary("openai", &EmbeddingSettings::default())
-            .err()
-            .unwrap();
+        let e = build_primary(
+            "openai",
+            &EmbeddingSettings::default(),
+            &OnnxPaths::default(),
+        )
+        .err()
+        .unwrap();
         assert!(e.error.to_string().contains("requires an API key"));
         assert_eq!(e.cache, Some(false), "cached as a transient failure");
     }
 
     #[test]
     fn a_bad_backend_is_reported_every_time() {
-        let e = build_primary("nope", &EmbeddingSettings::default())
+        let e = build_primary("nope", &EmbeddingSettings::default(), &OnnxPaths::default())
             .err()
             .unwrap();
         assert!(
@@ -271,9 +284,13 @@ mod tests {
                 .contains("Unknown embedding backend: 'nope'")
         );
         assert_eq!(e.cache, None);
-        let e = build_primary("custom", &EmbeddingSettings::default())
-            .err()
-            .unwrap();
+        let e = build_primary(
+            "custom",
+            &EmbeddingSettings::default(),
+            &OnnxPaths::default(),
+        )
+        .err()
+        .unwrap();
         assert_eq!(e.cache, None);
     }
 
@@ -338,6 +355,7 @@ mod tests {
             fallback: &fb,
             index_dims: super::super::openai::DEFAULT_DIMS,
             allow_dim_mismatch: false,
+            paths: &OnnxPaths::default(),
         };
         assert!(build(&plan).is_ok());
         let wrong = Plan {

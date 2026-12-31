@@ -52,7 +52,7 @@ The full pipeline (fusion strategy, default since 0.16.0):
 
 Retrieval quality (LongMemEval fast50, session-level): fusion R@5 0.98
 vs hybrid 0.9267 vs vector-only 0.854. Vector and hybrid fail on
-disjoint question sets — fusing captures both sides' wins.
+disjoint question sets; fusing captures both sides' wins.
 
 No network round-trip. No API call. Everything in-process.
 
@@ -90,11 +90,11 @@ uteke bench --counts 100,1000 --store /tmp/bench --json
 
 See [LongMemEval retrieval harness](https://github.com/codecoradev/uteke/tree/develop/benchmarks/longmemeval) for accuracy evaluation against standard benchmarks.
 
-## LongMemEval-S — Retrieval Accuracy (500 questions)
+## LongMemEval-S: Retrieval Accuracy (500 questions)
 
 Full-validation runs of the default strategy (fusion, zero-config) on
 LongMemEval-S: 500 questions, session-level retrieval, ~115 haystack sessions per
-question (2,415 unique sessions), EmbeddingGemma Q4 CPU-only, deterministic — no
+question (2,415 unique sessions), EmbeddingGemma Q4 CPU-only, deterministic; no
 LLM anywhere in the retrieval path. Originally validated on v0.16.0,
 re-validated end-to-end on the v0.17.0 release binary (2026-09-09), and
 re-validated again on the v0.19.0 release tree (2026-09-29).
@@ -119,7 +119,7 @@ recall_any@5 sits in a ±0.2pp band (98.2–98.4) with zero flips @10/@50 and on
 rank-boundary flip @5 between v0.17.0 and v0.19.0
 ([details](../benchmarks/longmemeval/RESULTS.md#release-stability-full-500-question-basis-scored-from-committed-raw)).
 
-Re-validated 2026-11-08 after the #1690 import fix (measured on the pre-squash commit `32a5cf3b`, merged as `3bc72c1`): strict@5 identical (88.0%), strict@10 +1 question (95.4%), zero misses@50 — four questions shifted partial gold ordering, none lost all evidence
+Re-validated 2026-11-08 after the #1690 import fix (measured on the pre-squash commit `32a5cf3b`, merged as `3bc72c1`): strict@5 identical (88.0%), strict@10 +1 question (95.4%), zero misses@50; four questions shifted partial gold ordering, none lost all evidence
 ([post-regression validation](../benchmarks/longmemeval/RESULTS.md#post-regression-validation-2026-11-08)).
 
 v0.24.0 (the official release binary, run on 2026-11-17, receipt in
@@ -137,13 +137,13 @@ Per-type breakdown, ablations, and the contradiction segment:
 [benchmarks/longmemeval/RESULTS.md](../benchmarks/longmemeval/RESULTS.md).
 
 Gold-session distribution across the 500 questions: 1 gold ×176, 2 ×250, 3 ×41,
-4 ×19, 5 ×11, 6 ×3. 65% of questions have multiple gold sessions — which is why
+4 ×19, 5 ×11, 6 ×3. 65% of questions have multiple gold sessions, which is why
 we report the strict family at all.
 
 ### Why two metric families
 
 `recall_any@K` passes a question when *at least one* gold session is retrieved.
-It is the de-facto industry metric — and the one every competitor number in the
+It is the de-facto industry metric, and the one every competitor number in the
 chart above uses. But a question whose answer needs evidence from 3 sessions is
 only truly solved when **all 3** are retrieved. `recall_all@K` measures exactly
 that. It is harder, bounded below recall_any, and to our knowledge no other
@@ -151,6 +151,14 @@ system in the comparison publishes it. We report both, from the same run, with
 the same data.
 
 ### Head-to-head vs published systems
+
+*Updated 2026-11-27:* a like-for-like comparison on the 470 answerable questions, with
+both metrics, the counts and the recount script, is in
+[benchmarks/longmemeval/COMPARISON.md](../benchmarks/longmemeval/COMPARISON.md). On that
+basis Uteke scores 98.3% any@5 and 87.9% strict@5 (413 of 470), MemPalace raw 96.6% and 85.7%,
+agentmemory's BM25 component 96.2% and 84.7%; MemPalace with an LLM rerank (99.4% / 90.0%) and
+gbrain with paid APIs (100.0% / 96.0%) are higher and are shown apart. The README chart
+shows these rows. The paragraphs below describe the earlier 500-question comparison.
 
 The agentmemory and MemPalace numbers quoted in the [README](../README.md#benchmarks)
 are each project's own published figures on LongMemEval-S. The headline
@@ -182,7 +190,7 @@ ablation on this dataset scores 91.4% any@5 ([RESULTS.md](../benchmarks/longmeme
   published benchmark documents (accessed Aug 2026) and differ in embedding
   models and pipeline details.
 - The FTS5-only bar is an ablation of our own system, not a competitor.
-- Aggregate metrics + per-type breakdown: benchmarks/longmemeval/RESULTS.md in this repo. Canonical raw per-question artifacts are committed under benchmarks/longmemeval/results/ (default 500-question runs for v0.16.0, v0.17.0 and v0.19.0, FTS5 ablation, contradiction segment) — recompute any headline number straight from the repo; older exploratory outputs live on the benchmark Modal volume (uteke-longmemeval).
+- Aggregate metrics + per-type breakdown: benchmarks/longmemeval/RESULTS.md in this repo. Canonical raw per-question artifacts are committed under benchmarks/longmemeval/results/ (default 500-question runs for v0.16.0, v0.17.0 and v0.19.0, FTS5 ablation, contradiction segment); recompute any headline number straight from the repo; older exploratory outputs live on the benchmark Modal volume (uteke-longmemeval).
 
 ### Reproducibility
 
@@ -194,7 +202,7 @@ An independent local re-run (2026-09-01) of 108 of the 500 questions on a 4-core
 |-----------|---------|
 | Hardware | Oracle Cloud ARM (Ampere A1, 4 vCPU, 24GB RAM) |
 | OS | Linux 6.8.0 (aarch64) |
-| Rust | 1.85+ |
+| Rust | 1.92+ |
 | Embedding | EmbeddingGemma Q4, 768d, ONNX Runtime CPU |
 | Uteke | v0.16.0 validation + v0.17.0 re-validation (2026-09-09) + v0.19.0 re-validation (2026-09-29), all full 500 questions; perf table re-verified on v0.17.0 |
 

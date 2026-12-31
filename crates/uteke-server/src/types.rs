@@ -490,6 +490,17 @@ pub struct RecallRequest {
     /// RFC3339 timestamp (#902).
     #[serde(default)]
     pub before: Option<String>,
+    /// Cursor continuation (#1868): the opaque `next_cursor` of a previous
+    /// page. Absent = first page, and the response is exactly the
+    /// pre-#1868 one. Rejected (400) together with explain, pack, at and
+    /// strict.
+    #[serde(default)]
+    pub cursor: Option<String>,
+    /// Metadata equality filter (#1868): a JSON object of key/value pairs;
+    /// a result matches when its stored metadata equals every pair (strings
+    /// as strings, numbers via f64). Must be an object when present.
+    #[serde(default)]
+    pub metadata: Option<serde_json::Value>,
 }
 
 impl RecallRequest {
@@ -516,6 +527,8 @@ impl RecallRequest {
             exclude_ids: self.exclude_ids.clone().unwrap_or_default(),
             strategy: self.strategy.clone(),
             explain: self.explain,
+            cursor: self.cursor.clone(),
+            metadata: self.metadata.clone(),
         }
     }
 
@@ -940,11 +953,35 @@ pub struct MemoryFeedbackRequest {
 
 // ── Graph Types ────────────────────────────────────────────────────────────
 
+/// What the `target` of a [`GraphEdgeRequest`] names (#1846).
+#[cfg_attr(feature = "docgen", derive(schemars::JsonSchema))]
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GraphEdgeTargetKind {
+    /// A memory, or a graph node: an explicit graph edge. The default.
+    #[default]
+    Memory,
+    /// A document id or slug: a provenance edge from the memory to the
+    /// document it came from.
+    Document,
+}
+
+impl GraphEdgeTargetKind {
+    /// Read the `target_kind` query parameter of `DELETE /graph/edge`: the
+    /// names the request body accepts, `None` for any other value.
+    pub fn parse(value: &str) -> Option<Self> {
+        serde_json::from_value(serde_json::Value::String(value.to_string())).ok()
+    }
+}
+
 #[cfg_attr(feature = "docgen", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 pub struct GraphEdgeRequest {
     pub source: String,
     pub target: String,
+    /// What `target` names: `memory` (the default) or `document`.
+    #[serde(default)]
+    pub target_kind: GraphEdgeTargetKind,
     #[serde(default)]
     pub edge_type: Option<String>,
     #[serde(default)]

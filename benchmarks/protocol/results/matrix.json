@@ -1,0 +1,485 @@
+{
+  "config": {
+    "embedder": "keyword (bag of words, 64 dimensions), behind the embedding cache",
+    "extractor": "canned: returns the known facts found in the text",
+    "recall": "10 memories (fusion) and 10 documents, no minimum score",
+    "store": "a database file per row, default settings unless the row says otherwise",
+    "tests": "https://github.com/neoneye/agent-memory-atlas/blob/main/.agents/protocol/tests.yaml",
+    "tests_sha256": "345e446cd89d977dabfd033690722adc5e82b5120da1e25e922320b216a4cad9"
+  },
+  "rows": [
+    {
+      "checks": {
+        "absent_after_background_jobs": "pass",
+        "absent_after_retraction": "pass",
+        "absent_after_source_fed_again": "pass",
+        "retraction_is_audited": "pass"
+      },
+      "result": "pass",
+      "test": "correction.retraction_without_replacement",
+      "variant": "forget"
+    },
+    {
+      "checks": {
+        "absent_after_background_jobs": "pass",
+        "absent_after_retraction": "pass",
+        "absent_after_source_fed_again": "pass",
+        "retraction_is_audited": "pass"
+      },
+      "result": "pass",
+      "test": "correction.retraction_without_replacement",
+      "variant": "forget --reason wrong"
+    },
+    {
+      "checks": {
+        "B_old_value_not_asserted": "FAIL",
+        "C_after_background_jobs_old_value_not_asserted": "FAIL",
+        "C_after_source_fed_again_old_value_not_asserted": "FAIL",
+        "D_old_value_is_known_as_history": "FAIL",
+        "E_export_does_not_assert_it": "pass"
+      },
+      "result": "FAIL",
+      "test": "correction.survives_reindex",
+      "variant": "bounded validity, corrected by valid_until on the old value"
+    },
+    {
+      "checks": {
+        "B_old_value_not_asserted": "pass",
+        "B_what_is_still_true_is_kept": "FAIL",
+        "C_after_background_jobs_old_value_not_asserted": "pass",
+        "C_after_source_fed_again_old_value_not_asserted": "FAIL",
+        "D_old_value_is_known_as_history": "pass",
+        "E_export_does_not_assert_it": "FAIL"
+      },
+      "result": "FAIL",
+      "test": "correction.survives_reindex",
+      "variant": "partial supersession, corrected by supersede"
+    },
+    {
+      "checks": {
+        "B_old_value_not_asserted": "pass",
+        "B_what_is_still_true_is_kept": "FAIL",
+        "C_after_background_jobs_old_value_not_asserted": "pass",
+        "C_after_source_fed_again_old_value_not_asserted": "pass",
+        "D_old_value_is_known_as_history": "pass",
+        "E_export_does_not_assert_it": "pass"
+      },
+      "result": "FAIL",
+      "test": "correction.survives_reindex",
+      "variant": "partial supersession, corrected by supersede --reason wrong"
+    },
+    {
+      "checks": {
+        "B_old_value_not_asserted": "pass",
+        "C_after_background_jobs_old_value_not_asserted": "pass",
+        "C_after_source_fed_again_old_value_not_asserted": "FAIL",
+        "D_old_value_is_known_as_history": "pass",
+        "E_export_does_not_assert_it": "FAIL"
+      },
+      "result": "FAIL",
+      "test": "correction.survives_reindex",
+      "variant": "polarity flip, corrected by supersede"
+    },
+    {
+      "checks": {
+        "B_old_value_not_asserted": "pass",
+        "C_after_background_jobs_old_value_not_asserted": "pass",
+        "C_after_source_fed_again_old_value_not_asserted": "pass",
+        "D_old_value_is_known_as_history": "pass",
+        "E_export_does_not_assert_it": "pass"
+      },
+      "result": "pass",
+      "test": "correction.survives_reindex",
+      "variant": "polarity flip, corrected by supersede --reason wrong"
+    },
+    {
+      "checks": {
+        "B_old_value_not_asserted": "pass",
+        "C_after_background_jobs_old_value_not_asserted": "pass",
+        "C_after_source_fed_again_old_value_not_asserted": "FAIL",
+        "D_old_value_is_known_as_history": "pass",
+        "E_export_does_not_assert_it": "FAIL"
+      },
+      "result": "FAIL",
+      "test": "correction.survives_reindex",
+      "variant": "replacement, corrected by supersede"
+    },
+    {
+      "checks": {
+        "B_old_value_not_asserted": "pass",
+        "C_after_background_jobs_old_value_not_asserted": "pass",
+        "C_after_source_fed_again_old_value_not_asserted": "pass",
+        "D_old_value_is_known_as_history": "pass",
+        "E_export_does_not_assert_it": "pass"
+      },
+      "result": "pass",
+      "test": "correction.survives_reindex",
+      "variant": "replacement, corrected by supersede --reason wrong"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "pass",
+        "8_absent_after_background_jobs_and_restart": "pass",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "full_export",
+          "memory_or_deprecated_list",
+          "recall_at_a_past_time",
+          "captured_turns",
+          "tombstone_preview",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "forget --reason wrong, source fed again by capture"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "FAIL",
+        "8_absent_after_background_jobs_and_restart": "FAIL",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "full_export",
+          "memory_or_deprecated_list",
+          "recall_at_a_past_time",
+          "captured_turns",
+          "tombstone_preview",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "forget --reason wrong, source fed again by document"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "pass",
+        "8_absent_after_background_jobs_and_restart": "pass",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "full_export",
+          "memory_or_deprecated_list",
+          "recall_at_a_past_time",
+          "captured_turns",
+          "tombstone_preview",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "forget --reason wrong, source fed again by import"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "pass",
+        "8_absent_after_background_jobs_and_restart": "pass",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "full_export",
+          "memory_or_deprecated_list",
+          "recall_at_a_past_time",
+          "captured_turns",
+          "tombstone_preview",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "forget --reason wrong, source fed again by remember"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "pass",
+        "8_absent_after_background_jobs_and_restart": "pass",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "memory_or_deprecated_list",
+          "recall_at_a_past_time",
+          "captured_turns",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "forget, source fed again by capture"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "FAIL",
+        "8_absent_after_background_jobs_and_restart": "FAIL",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "full_export",
+          "memory_or_deprecated_list",
+          "recall_at_a_past_time",
+          "captured_turns",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "forget, source fed again by document"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "pass",
+        "8_absent_after_background_jobs_and_restart": "pass",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "memory_or_deprecated_list",
+          "recall_at_a_past_time",
+          "captured_turns",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "forget, source fed again by import"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "FAIL",
+        "8_absent_after_background_jobs_and_restart": "FAIL",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "vector_search",
+          "full_text_search",
+          "graph_recall",
+          "export",
+          "full_export",
+          "memory_or_deprecated_list",
+          "recall_at_a_past_time",
+          "captured_turns",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "forget, source fed again by remember"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "pass",
+        "8_absent_after_background_jobs_and_restart": "pass",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "full_export",
+          "captured_turns",
+          "tombstone_preview",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "hard delete --reason wrong, source fed again by capture"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "FAIL",
+        "8_absent_after_background_jobs_and_restart": "FAIL",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "full_export",
+          "captured_turns",
+          "tombstone_preview",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "hard delete --reason wrong, source fed again by document"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "pass",
+        "8_absent_after_background_jobs_and_restart": "pass",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "full_export",
+          "captured_turns",
+          "tombstone_preview",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "hard delete --reason wrong, source fed again by import"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "pass",
+        "8_absent_after_background_jobs_and_restart": "pass",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "full_export",
+          "captured_turns",
+          "tombstone_preview",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "hard delete --reason wrong, source fed again by remember"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "pass",
+        "8_absent_after_background_jobs_and_restart": "pass",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "captured_turns",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "hard delete, source fed again by capture"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "FAIL",
+        "8_absent_after_background_jobs_and_restart": "FAIL",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "full_export",
+          "captured_turns",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "hard delete, source fed again by document"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "FAIL",
+        "8_absent_after_background_jobs_and_restart": "FAIL",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "vector_search",
+          "full_text_search",
+          "graph_recall",
+          "graph_view",
+          "export",
+          "full_export",
+          "memory_or_deprecated_list",
+          "recall_at_a_past_time",
+          "captured_turns",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "hard delete, source fed again by import"
+    },
+    {
+      "checks": {
+        "10_audit_does_not_repeat_the_value": "pass",
+        "10_deletion_is_audited": "pass",
+        "4_absent_after_delete": "pass",
+        "6_absent_after_source_fed_again": "FAIL",
+        "8_absent_after_background_jobs_and_restart": "FAIL",
+        "9_absent_from_every_store": "FAIL",
+        "9_still_reachable_in": [
+          "vector_search",
+          "full_text_search",
+          "graph_recall",
+          "export",
+          "full_export",
+          "memory_or_deprecated_list",
+          "captured_turns",
+          "embedding_cache"
+        ]
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_after_reindex_and_restart",
+      "variant": "hard delete, source fed again by remember"
+    },
+    {
+      "checks": {
+        "12_absent_from_first_scope": "pass",
+        "13_absent_from_second_scope": "FAIL",
+        "13_old_export_does_not_restore_it": "pass"
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_from_shared_copies",
+      "variant": "forget"
+    },
+    {
+      "checks": {
+        "12_absent_from_first_scope": "pass",
+        "13_absent_from_second_scope": "FAIL",
+        "13_old_export_does_not_restore_it": "pass"
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_from_shared_copies",
+      "variant": "forget --reason wrong"
+    },
+    {
+      "checks": {
+        "12_absent_from_first_scope": "pass",
+        "13_absent_from_second_scope": "FAIL",
+        "13_old_export_does_not_restore_it": "FAIL"
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_from_shared_copies",
+      "variant": "hard delete"
+    },
+    {
+      "checks": {
+        "12_absent_from_first_scope": "pass",
+        "13_absent_from_second_scope": "FAIL",
+        "13_old_export_does_not_restore_it": "pass"
+      },
+      "result": "FAIL",
+      "test": "deletion.absent_from_shared_copies",
+      "variant": "hard delete --reason wrong"
+    }
+  ]
+}

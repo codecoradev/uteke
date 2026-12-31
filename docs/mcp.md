@@ -3,13 +3,13 @@ title: MCP Server
 ---
 # MCP Server (Model Context Protocol)
 
-Expose uteke memories as tools to AI coding agents — Claude Code, Claude Desktop, Cursor, Copilot, and any MCP-compatible client.
+Expose uteke memories as tools to AI coding agents: Claude Code, Claude Desktop, Cursor, Copilot, and any MCP-compatible client.
 
 ## Quick Start
 
 ### Option A: Stdio Transport (recommended for local agents)
 
-No daemon needed — uteke-mcp communicates over stdin/stdout:
+No daemon needed; uteke-mcp communicates over stdin/stdout:
 
 ```jsonc
 // Claude Code — .mcp.json or ~/.claude/settings.json
@@ -106,7 +106,7 @@ hermes mcp add uteke --url http://127.0.0.1:8767/mcp
 
 ## MCP is Tool-Based (Not Automatic)
 
-The MCP server exposes uteke as **tools** — the agent decides when to call `uteke_recall`, `uteke_remember`, etc. This means:
+The MCP server exposes uteke as **tools**: the agent decides when to call `uteke_recall`, `uteke_remember`, etc. This means:
 
 - ✅ **On-demand:** The agent calls memory tools only when needed (e.g., "recall project context before coding")
 - ✅ **Agent-controlled:** The agent decides what to store and when to query
@@ -129,6 +129,19 @@ uteke init --agent hermes  # Installs pre_llm_call hook
 | Multi-agent shared rooms | **MCP + Mode C combo** | Mode C for auto recall, MCP for room operations |
 
 > **Tip:** MCP and Mode C work great together. Use Mode C for automatic recall on every LLM call, and MCP for explicit tool-based operations like `uteke_doc_create`, `uteke_graph`, or `uteke_room_recall`.
+
+## When the Agent Recalls: the Recall Rule (#1837)
+
+The server tells agents when to use memory, not only how: the MCP initialize handshake carries usage instructions, and the `uteke_recall` / `uteke_remember` tool descriptions carry a when-to-call rule. A fresh client gets the guidance without any extra setup, and `uteke init claude` writes the same rule into `CLAUDE.md`. `uteke doctor` points out agents with no hooks installed and suggests `uteke connect`.
+
+### Optional: recall on every prompt
+
+Recall stays agent-controlled by default. To have the last user prompt itself trigger a recall, set `[hooks] prompt_recall = true` in the **global** config (`~/.codecora/uteke/uteke.toml`; per-project configs ignore it). The `UserPromptSubmit` hook of Claude Code and Codex then recalls for the prompt text: strict matches only, at most 5 memories and 1500 characters in total, each memory once per session, and the hook stops after 8 seconds so it never blocks the prompt for long.
+
+```toml
+[hooks]
+prompt_recall = true   # off by default; global config only
+```
 
 ## Stored Text Is Fenced as Data
 
@@ -165,7 +178,7 @@ Both transports expose the same 57 tools (MCP protocol version `2025-06-18`):
 | Tool | Description |
 |------|-------------|
 | `uteke_remember` | Store a memory (supports type, room, author, tags) |
-| `uteke_recall` | Semantic search (supports tags filter, min_score, `strict` (keep hits whose `similarity`, the vector-leg cosine shown as `sim` in the result line and as `similarity` in explain/pack JSON, reaches `[recall] min_score_strict`, default 0.5; full-text-only hits are dropped, #1650), `min_trust` (`human`/`agent`/`external`/`untrusted`: lowest provenance tier, before the limit; results show `tier <x>`; a convenience filter, not a security boundary, #1651), strategy: fusion/vector/fts5/hybrid/graph — default `fusion` since 0.16.0, and the `explain` flag showing why each result ranked where it did, #1160). `pack: true` returns a budgeted context pack `{selected, skipped, budget_used, budget_chars}` (#1281) — deterministic, LLM-free, rank-order preserving; pair with `budget_chars` and `exclude_ids` (IDs already injected this turn) |
+| `uteke_recall` | Semantic search (supports tags filter, min_score, `strict` (keep hits whose `similarity`, the vector-leg cosine shown as `sim` in the result line and as `similarity` in explain/pack JSON, reaches `[recall] min_score_strict`, default 0.5; full-text-only hits are dropped, #1650), `min_trust` (`human`/`agent`/`external`/`untrusted`: lowest provenance tier, before the limit; results show `tier <x>`; a convenience filter, not a security boundary, #1651), strategy: fusion/vector/fts5/hybrid/graph — default `fusion` since 0.16.0, and the `explain` flag showing why each result ranked where it did, #1160). `pack: true` returns a budgeted context pack `{selected, skipped, budget_used, budget_chars}` (#1281) — deterministic, LLM-free, rank-order preserving; pair with `budget_chars` and `exclude_ids` (IDs already injected this turn). Optional `cursor` (#1868) continues a previous page: pass the `next_cursor` of the last response with the same query, limit and metadata filter; the result payload then carries `next_cursor` while rows remain. Optional `metadata` (#1868) is an object of key/value equality pairs (AND-combined, numbers via f64) a memory's stored metadata must all match. Not combinable with explain, pack, `at` or `strict` |
 | `uteke_search` | Text search with optional tag filter |
 | `uteke_list` | List memories (supports pagination via offset, or `include_meta: true` for the `{memories, total, has_more, next_offset}` envelope, #1188) |
 | `uteke_get` | Fetch a single memory's full record by id — no truncation (accepts UUID or unambiguous prefix) |
@@ -195,8 +208,8 @@ Both transports expose the same 57 tools (MCP protocol version `2025-06-18`):
 | `uteke_doc_update` | Partial document update with chunk rebuild (#589) |
 | `uteke_doc_move` | Move document to new parent (#438) |
 | `uteke_graph` | Get nodes + edges JSON for visualization |
-| `uteke_graph_add_edge` | Create a typed edge between two memories (#542) |
-| `uteke_graph_remove_edge` | Remove an edge between two memories (#542) |
+| `uteke_graph_add_edge` | Create a typed edge between two memories, or with `target_kind: "document"` a provenance edge from a memory to a document (#542, #1846) |
+| `uteke_graph_remove_edge` | Remove an edge between two memories, or with `target_kind: "document"` the provenance edge between a memory and a document (#542, #1846) |
 | `uteke_room_recall` | Semantic recall within a room |
 | `uteke_room_memories` | List memories in a room (#569) |
 | `uteke_room_create` | Create a room |
@@ -233,7 +246,7 @@ Both transports expose the same 57 tools (MCP protocol version `2025-06-18`):
 | Protocol | JSON-RPC over stdin/stdout | Streamable HTTP (POST `/mcp`) |
 | Best for | Local agents, single machine | Shared/team, remote access |
 
-> **Tip:** HTTP transport is recommended when `uteke-serve` is already running — it avoids subprocess overhead and works across machines. Stdio transport is simpler for local, single-agent setups where no daemon is desired.
+> **Tip:** HTTP transport is recommended when `uteke-serve` is already running: it avoids subprocess overhead and works across machines. Stdio transport is simpler for local, single-agent setups where no daemon is desired.
 
 ## Remote Access (VPS / Server / Domain)
 
@@ -246,7 +259,7 @@ When `uteke-serve` runs on a VPS or remote server, your local MCP client connect
 UTEKE_AUTH_TOKEN=your-secret uteke-serve --host 0.0.0.0 --port 8767
 ```
 
-> **Note:** In production, use environment variables for tokens — never commit secrets to config files. Some clients support env var substitution (e.g., `$UTEKE_AUTH_TOKEN`).
+> **Note:** In production, use environment variables for tokens; never commit secrets to config files. Some clients support env var substitution (e.g., `$UTEKE_AUTH_TOKEN`).
 
 ```jsonc
 // Claude Code — .mcp.json
@@ -334,7 +347,7 @@ docker run -d --name uteke \
   codecoradev/uteke:latest --host 0.0.0.0
 ```
 
-Point your MCP client at `http://YOUR_VPS_IP:8767/mcp` (or use a domain with TLS — see below).
+Point your MCP client at `http://YOUR_VPS_IP:8767/mcp` (or use a domain with TLS; see below).
 
 ### Domain + TLS (Recommended for Production)
 
@@ -362,7 +375,7 @@ See [TLS & Reverse Proxy](/tls) for full setup guides (Caddy, Nginx, Cloudflare 
 
 The MCP server uses the `default` namespace by default. Each agent can use its own isolated namespace by passing a `namespace` argument to any tool call. Memories in one namespace are never visible to another.
 
-This is the MCP equivalent of the CLI's `--namespace` flag — see [Multi-Agent Isolation](/getting-started#multi-agent-isolation) for details.
+This is the MCP equivalent of the CLI's `--namespace` flag; see [Multi-Agent Isolation](/getting-started#multi-agent-isolation) for details.
 
 ## JSON-RPC 2.0 Compliance (#573/#576)
 
@@ -387,7 +400,7 @@ uteke init --agent claude --memory-provider
 uteke init --agent cursor --memory-provider
 ```
 
-This installs uteke as the agent's default memory provider — relevant memories are recalled and injected automatically every turn. No MCP server needed; talks to the `uteke` binary directly.
+This installs uteke as the agent's default memory provider: relevant memories are recalled and injected automatically every turn. No MCP server needed; talks to the `uteke` binary directly.
 
 > **Note:** The `--memory-provider` flag is only deprecated for Hermes (removed 2026-06-29). For pi, Claude Code, and Cursor, it is the recommended integration mode.
 
@@ -395,10 +408,10 @@ This installs uteke as the agent's default memory provider — relevant memories
 
 When running uteke in Docker, both transports are available:
 
-- **HTTP:** Start the container normally — the MCP endpoint is at `http://localhost:8767/mcp` via port mapping.
+- **HTTP:** Start the container normally: the MCP endpoint is at `http://localhost:8767/mcp` via port mapping.
 - **Stdio:** Use `--entrypoint uteke-mcp` to run the MCP binary directly inside the container.
 
-See [Docker guide — MCP](/docker#mcp-model-context-protocol) for full Docker-specific configuration and examples.
+See [Docker guide: MCP](/docker#mcp-model-context-protocol) for full Docker-specific configuration and examples.
 
 ## Troubleshooting
 
@@ -410,4 +423,4 @@ See [Docker guide — MCP](/docker#mcp-model-context-protocol) for full Docker-s
 | Client can't see tools | Verify the MCP config JSON is valid and the client has been restarted |
 | Slow first query | The embedding model (~200MB) downloads on first use — subsequent calls are ~45ms |
 
-See also: [Architecture — MCP Transport](/architecture#mcp-transport-381)
+See also: [Architecture: MCP Transport](/architecture#mcp-transport-381)

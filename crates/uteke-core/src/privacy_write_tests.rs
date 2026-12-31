@@ -594,3 +594,87 @@ fn the_redaction_summary_names_kinds_and_counts_not_values() {
         .unwrap();
     assert_eq!(clean.redaction_summary(), None);
 }
+
+/// #1881: a reason typed at a retirement is kept on the row and in the audit
+/// log, so a secret in it is masked on every path, `strict` included.
+#[test]
+fn a_secret_in_a_retirement_reason_reaches_neither_the_row_nor_the_log() {
+    for mode in [PrivacyMode::Redact, PrivacyMode::Strict] {
+        let u = store(mode);
+        let reason = format!("outdated: the key is {}", gh());
+        let add = |text: &str| u.remember(text, &[], None, None).unwrap();
+        let forgotten = add("alpha runs on port 80");
+        let old = add("beta runs on port 81");
+        let new = add("gamma runs on port 82");
+        u.forget_with_reason(&forgotten, Some(&reason)).unwrap();
+        u.supersede(&old, &new, Some(&reason)).unwrap();
+        for (id, deprecated) in [(&forgotten, true), (&old, true), (&new, false)] {
+            let log = serde_json::to_string(&u.timeline(id, 20).unwrap()).unwrap();
+            assert!(!log.contains(&gh()), "{log}");
+            assert!(log.contains("[REDACTED:github-token]"), "{log}");
+            let kept: Option<String> = u
+                .graph_store()
+                .query_row(
+                    "SELECT deprecate_reason FROM memories WHERE id = ?1",
+                    [id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(kept.is_some(), deprecated);
+            let kept = kept.unwrap_or_default();
+            assert!(!kept.contains(&gh()), "{kept}");
+            assert!(
+                !deprecated || kept.contains("outdated: the key is"),
+                "{kept}"
+            );
+        }
+    }
+}
+
+/// #1881: after a hard delete the database no longer holds the memory's text.
+/// A compacted copy of the whole database is read, so a table added later is
+/// covered.
+#[test]
+fn a_hard_deleted_memory_leaves_its_text_nowhere_in_the_database() {
+    let mut u = store(PrivacyMode::Redact);
+    u.lifecycle_config.soft_delete_only = false;
+    let marker = "zanzibarquokka";
+    let id = u
+        .remember_in_room(
+            &format!("the vault code word is {marker}"),
+            &["ops"],
+            None,
+            None,
+            "fact",
+            "vault-room",
+            "tester",
+        )
+        .unwrap()
+        .id;
+    let dir = tempfile::tempdir().unwrap();
+    let held = |u: &Uteke, copy: &str| -> bool {
+        let copy = dir.path().join(copy);
+        u.graph_store()
+            .execute("VACUUM INTO ?1", [copy.to_str().unwrap()])
+            .unwrap();
+        let bytes = std::fs::read(copy).unwrap();
+        bytes.windows(marker.len()).any(|w| w == marker.as_bytes())
+    };
+    assert!(held(&u, "before.db"), "the check would be vacuous");
+    assert_eq!(u.search(marker, 10, None, None).unwrap().len(), 1);
+
+    u.forget(&id).unwrap();
+    // FTS5 drops the words of a deleted row from its segment blobs when it
+    // merges them, not at the delete; no query can reach them until then.
+    u.graph_store()
+        .execute_batch("INSERT INTO memories_fts(memories_fts) VALUES ('optimize');")
+        .unwrap();
+    assert!(!held(&u, "after.db"));
+    assert!(u.search(marker, 10, None, None).unwrap().is_empty());
+    let recalled = u.recall(marker, 10, None, None, 0.0, None, None).unwrap();
+    assert!(recalled.is_empty(), "{recalled:?}");
+    assert!(!u.export(None).unwrap().contains(marker));
+    let index = u.index.read().unwrap();
+    let query = vec![1.0; 64];
+    assert!(index.search(&query, 10, 50).iter().all(|(k, _)| *k != id));
+}

@@ -2006,7 +2006,11 @@ impl crate::Uteke {
 
         let now = chrono::Utc::now().to_rfc3339();
         let reason_text = match reason {
-            Some(r) => format!("superseded by {new_id}: {r}"),
+            // Kept on the row and in both timeline events: filtered first (#1881).
+            Some(r) => format!(
+                "superseded by {new_id}: {}",
+                self.privacy_config.mask_note(r)
+            ),
             None => format!("superseded by {new_id}"),
         };
         let conn = self.graph_store();
@@ -2041,11 +2045,37 @@ impl crate::Uteke {
                 params![new.id, old.id, EDGE_SUPERSEDES, now],
             )
             .map_err(|e| Error::db("insert supersedes edge", e))?;
+            // The valid_until this deprecation overwrites goes into the
+            // `superseded` event, where a restore reads it (#1877). None when
+            // the memory is already deprecated: the column is not touched.
+            let before: Option<Option<String>> = tx
+                .query_row(
+                    "SELECT valid_until FROM memories WHERE id = ?1 AND deprecated = 0",
+                    params![old.id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| Error::db("read superseded memory", e))?;
             tx.execute(
                 "UPDATE memories SET deprecated = 1, valid_until = CASE WHEN deprecated = 0 AND valid_until < ?1 THEN valid_until ELSE ?1 END, deprecate_reason = ?2, updated_at = ?1, deprecated_at = ?1 WHERE id = ?3 AND deprecated = 0",
                 params![now, reason_text, old.id],
             )
             .map_err(|e| Error::db("deprecate superseded memory", e))?;
+            let mut event = serde_json::json!({
+                "superseded_by": new.id,
+                "reason": reason_text,
+            });
+            if let Some(before) = before {
+                let set: Option<String> = tx
+                    .query_row(
+                        "SELECT valid_until FROM memories WHERE id = ?1",
+                        params![old.id],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| Error::db("read superseded memory", e))?;
+                event["valid_until_before"] = serde_json::json!(before);
+                event["valid_until_set"] = serde_json::json!(set);
+            }
             // Re-supersession of an already-deprecated memory: refresh the
             // reason/timestamp so the resolution ledger reflects the CURRENT
             // winner (stale "superseded by <old winner>" text would make the
@@ -2061,29 +2091,25 @@ impl crate::Uteke {
             if let Some(r) = reason.filter(|r| crate::tombstone::is_wrong_reason(r)) {
                 crate::tombstone::record(&tx, &old, r, &self.privacy_config)?;
             }
-            tx.commit()
-                .map_err(|e| Error::db("commit supersede tx", e))?;
-        }
-
-        // Provenance chain (#1172 Fase 2): record the resolution as
-        // provenance-bearing events on BOTH sides — the retired memory gets
-        // `superseded` (why it lost), the winner gets `updated` pointing
-        // back (what it replaced). Best-effort, like all timeline writes.
-        self.store
-            .add_timeline_event_with_provenance(
+            // Provenance chain (#1172 Fase 2): why the memory lost. Written in
+            // the transaction (`self.store` is the connection `tx` is on), since
+            // it records the overwritten valid_until.
+            self.store.add_timeline_event_with_provenance(
                 &old.id,
                 crate::timeline::TimelineEventType::Superseded,
-                Some(&serde_json::json!({
-                    "superseded_by": new.id,
-                    "reason": reason_text,
-                })),
+                Some(&event),
                 Some("system:supersede"),
                 Some(&serde_json::json!([
                     {"memory": new.id, "relation": "supersedes_this"},
                     {"memory": old.id, "relation": "subject"},
                 ])),
-            )
-            .unwrap_or_else(|e| tracing::warn!("superseded event failed for {}: {e}", old.id));
+            )?;
+            tx.commit()
+                .map_err(|e| Error::db("commit supersede tx", e))?;
+        }
+
+        // The winner gets `updated` pointing back (what it replaced).
+        // Best-effort, like other timeline writes.
         self.store
             .add_timeline_event_with_provenance(
                 &new.id,
@@ -2151,7 +2177,6 @@ impl crate::Uteke {
             None => return Ok(None),
         };
 
-        let now = chrono::Utc::now().to_rfc3339();
         let conn = self.graph_store();
         // Restore AND edge-pair removal in ONE transaction — a failure in any
         // write rolls the whole undo back. Committing the restore first would
@@ -2162,11 +2187,21 @@ impl crate::Uteke {
             let tx = conn
                 .unchecked_transaction()
                 .map_err(|e| Error::db("begin undo_supersession tx", e))?;
-            tx.execute(
-                "UPDATE memories SET deprecated = 0, valid_until = NULL, deprecate_reason = NULL, deprecated_at = NULL, updated_at = ?1 WHERE id = ?2 AND deprecated = 1",
-                params![now, memory_id],
-            )
-            .map_err(|e| Error::db("restore superseded memory", e))?;
+            // Same connection as `tx`, so the restore is part of it.
+            let restored = self.store.undeprecate(memory_id)?;
+            // As in promote(): a restored value is not wrong, drop its
+            // tombstone by its text (#1876), in the same transaction.
+            if restored {
+                let (content, namespace): (String, String) = tx
+                    .query_row(
+                        "SELECT content, namespace FROM memories WHERE id = ?1",
+                        params![memory_id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .map_err(|e| Error::db("read restored memory", e))?;
+                crate::tombstone::remove(&tx, &content)?;
+                crate::forgotten::clear(&tx, &content, &namespace)?;
+            }
             tx.execute(
                 "DELETE FROM memory_edges WHERE source_id = ?1 AND edge_type = ?2 AND target_id = ?3",
                 params![memory_id, EDGE_SUPERSEDED_BY, superseded_by],
@@ -2793,6 +2828,315 @@ mod deprecated_edge_reader_tests {
                 .iter()
                 .any(|e| e.target_id == b && e.edge_type == "references"),
             "history must stay visible: {outgoing:?}"
+        );
+    }
+}
+
+// ── Memory → document provenance edges (#1846) ────────────────────────────
+
+/// Default edge type of a memory → document edge: the memory was derived
+/// from the document (#1846).
+pub const EDGE_DERIVED_FROM: &str = "derived_from";
+
+/// A directed provenance edge from a memory to the document it came from
+/// (#1846). The memory is always the source and the document always the
+/// target, whatever the `edge_type`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryDocumentEdge {
+    pub memory_id: String,
+    pub document_id: String,
+    pub edge_type: String,
+    pub created_at: String,
+}
+
+impl MemoryDocumentEdge {
+    fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            memory_id: row.get(0)?,
+            document_id: row.get(1)?,
+            edge_type: row.get(2)?,
+            created_at: row.get(3)?,
+        })
+    }
+}
+
+impl Store {
+    /// Insert a memory → document edge (#1846). An existing
+    /// `(memory_id, document_id, edge_type)` row is left as it is.
+    ///
+    /// The low-level primitive: it validates nothing, the two foreign keys
+    /// decide ([`crate::Uteke::link_memory_to_document`] checks both ends).
+    pub fn add_memory_document_edge(
+        &self,
+        memory_id: &str,
+        document_id: &str,
+        edge_type: &str,
+    ) -> Result<(), Error> {
+        self.conn
+            .execute(
+                "INSERT OR IGNORE INTO memory_document_edges (memory_id, document_id, edge_type, created_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    memory_id,
+                    document_id,
+                    edge_type,
+                    chrono::Utc::now().to_rfc3339(),
+                ],
+            )
+            .map_err(|e| Error::db("add memory document edge", e))?;
+        Ok(())
+    }
+
+    /// The memory → document edges leaving `memory_id`: the documents it
+    /// came from, newest first.
+    pub fn list_memory_document_edges(
+        &self,
+        memory_id: &str,
+    ) -> Result<Vec<MemoryDocumentEdge>, Error> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT memory_id, document_id, edge_type, created_at FROM memory_document_edges
+                 WHERE memory_id = ?1 ORDER BY created_at DESC, id DESC",
+            )
+            .map_err(|e| Error::db("prepare memory document edges", e))?;
+        let rows = stmt
+            .query_map(params![memory_id], MemoryDocumentEdge::from_row)
+            .map_err(|e| Error::db("query memory document edges", e))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| Error::db("memory document edge row", e))
+    }
+
+    /// The memory → document edges reaching `document_id`: the memories that
+    /// came from it, newest first.
+    pub fn list_document_memory_edges(
+        &self,
+        document_id: &str,
+    ) -> Result<Vec<MemoryDocumentEdge>, Error> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT memory_id, document_id, edge_type, created_at FROM memory_document_edges
+                 WHERE document_id = ?1 ORDER BY created_at DESC, id DESC",
+            )
+            .map_err(|e| Error::db("prepare document memory edges", e))?;
+        let rows = stmt
+            .query_map(params![document_id], MemoryDocumentEdge::from_row)
+            .map_err(|e| Error::db("query document memory edges", e))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| Error::db("document memory edge row", e))
+    }
+
+    /// Remove every memory → document edge of the pair, whatever its type.
+    /// Returns whether any row was removed.
+    pub fn remove_memory_document_edge(
+        &self,
+        memory_id: &str,
+        document_id: &str,
+    ) -> Result<bool, Error> {
+        let removed = self
+            .conn
+            .execute(
+                "DELETE FROM memory_document_edges WHERE memory_id = ?1 AND document_id = ?2",
+                params![memory_id, document_id],
+            )
+            .map_err(|e| Error::db("remove memory document edge", e))?;
+        Ok(removed > 0)
+    }
+}
+
+impl crate::Uteke {
+    /// Record that a memory came from a document (#1846): a directed
+    /// `memory → document` edge of `edge_type`, shown in `GET /graph` with
+    /// the document as a node.
+    ///
+    /// `document` is a document id or slug, as everywhere on the document
+    /// surface; the id it resolves to is returned. Linking the same pair
+    /// with the same type again writes nothing. An unknown memory or
+    /// document is [`Error::NotFound`].
+    pub fn link_memory_to_document(
+        &self,
+        memory_id: &str,
+        document: &str,
+        edge_type: &str,
+    ) -> Result<String, Error> {
+        if self.store.get_by_id(memory_id)?.is_none() {
+            return Err(Error::not_found(format!("memory not found: {memory_id}")));
+        }
+        let doc = self
+            .doc_get(document)?
+            .ok_or_else(|| Error::not_found(format!("document not found: {document}")))?;
+        self.store
+            .add_memory_document_edge(memory_id, &doc.id, edge_type)?;
+        Ok(doc.id)
+    }
+
+    /// Remove the provenance edges between a memory and a document (given
+    /// by id or slug, as for [`Self::link_memory_to_document`]). Returns
+    /// whether any was removed.
+    pub fn unlink_memory_from_document(
+        &self,
+        memory_id: &str,
+        document: &str,
+    ) -> Result<bool, Error> {
+        match self.doc_get(document)? {
+            Some(doc) => self.store.remove_memory_document_edge(memory_id, &doc.id),
+            None => Ok(false),
+        }
+    }
+
+    /// The documents a memory came from (#1846): its provenance edges.
+    pub fn memory_document_edges(&self, memory_id: &str) -> Result<Vec<MemoryDocumentEdge>, Error> {
+        self.store.list_memory_document_edges(memory_id)
+    }
+
+    /// The memories that came from a document (#1846): the provenance edges
+    /// reaching it.
+    pub fn document_memory_edges(
+        &self,
+        document_id: &str,
+    ) -> Result<Vec<MemoryDocumentEdge>, Error> {
+        self.store.list_document_memory_edges(document_id)
+    }
+}
+
+#[cfg(test)]
+mod document_edge_tests {
+    use super::*;
+    use crate::Uteke;
+
+    fn open() -> Uteke {
+        Uteke::open(":memory:").unwrap()
+    }
+
+    /// Embedder-free seeding (CI has no ONNX runtime). Vectors are opaque here.
+    fn mem(u: &Uteke, text: &str) -> String {
+        u.remember_precomputed(text, &[], None, None, "fact", "text", &[0.1_f32; 768])
+            .unwrap()
+    }
+
+    fn doc(u: &Uteke, slug: &str) -> String {
+        crate::test_support::doc_upsert_unembedded(u, slug, "body")
+    }
+
+    fn stored_edges(u: &Uteke) -> i64 {
+        u.graph_store()
+            .query_row("SELECT COUNT(*) FROM memory_document_edges", [], |r| {
+                r.get(0)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn link_lists_and_unlinks_by_id_or_slug() {
+        let u = open();
+        let m = mem(&u, "the deploy target is staging-2");
+        let d = doc(&u, "deploy-guide");
+
+        // The target is the document id or its slug; the id comes back.
+        assert_eq!(
+            u.link_memory_to_document(&m, &d, EDGE_DERIVED_FROM)
+                .unwrap(),
+            d
+        );
+        assert_eq!(
+            u.link_memory_to_document(&m, "deploy-guide", "extracted_from")
+                .unwrap(),
+            d
+        );
+
+        let listed = u.memory_document_edges(&m).unwrap();
+        let mut types: Vec<&str> = listed.iter().map(|e| e.edge_type.as_str()).collect();
+        types.sort_unstable();
+        assert_eq!(types, ["derived_from", "extracted_from"]);
+        assert!(
+            listed
+                .iter()
+                .all(|e| e.memory_id == m && e.document_id == d)
+        );
+        // Seen from the document: the same edges, the memory still the source.
+        assert_eq!(u.document_memory_edges(&d).unwrap(), listed);
+
+        // Unlinking takes the slug too, and clears every type of the pair.
+        assert!(u.unlink_memory_from_document(&m, "deploy-guide").unwrap());
+        assert!(!u.unlink_memory_from_document(&m, &d).unwrap());
+        assert!(u.memory_document_edges(&m).unwrap().is_empty());
+    }
+
+    #[test]
+    fn linking_twice_writes_one_edge_and_unknown_ends_are_not_found() {
+        let u = open();
+        let m = mem(&u, "fact that keeps one edge");
+        let d = doc(&u, "idem-doc");
+
+        u.link_memory_to_document(&m, &d, EDGE_DERIVED_FROM)
+            .unwrap();
+        // Same pair and type, so nothing new; the type ignores case.
+        u.link_memory_to_document(&m, "idem-doc", "DERIVED_FROM")
+            .unwrap();
+        assert_eq!(u.memory_document_edges(&m).unwrap().len(), 1);
+
+        let not_found = |r: Result<String, Error>| match r {
+            Err(Error::NotFound(msg)) => msg,
+            Err(e) => panic!("expected NotFound, got {e}"),
+            Ok(id) => panic!("expected NotFound, linked {id}"),
+        };
+        assert_eq!(
+            not_found(u.link_memory_to_document("no-such-memory", &d, EDGE_DERIVED_FROM)),
+            "memory not found: no-such-memory"
+        );
+        assert_eq!(
+            not_found(u.link_memory_to_document(&m, "no-such-doc", EDGE_DERIVED_FROM)),
+            "document not found: no-such-doc"
+        );
+    }
+
+    #[test]
+    fn deleting_the_document_removes_its_edges() {
+        let u = open();
+        let m = mem(&u, "fact with a source document");
+        let parent = doc(&u, "parent-doc");
+        let child = u
+            .doc_upsert_inner(
+                "child-doc",
+                "child-doc",
+                "body",
+                &[],
+                None,
+                Some("parent-doc"),
+                true,
+            )
+            .unwrap()
+            .id;
+        let other = mem(&u, "another fact from the same subtree");
+        for (memory, document) in [(&m, &parent), (&m, &child), (&other, &child)] {
+            u.link_memory_to_document(memory, document, EDGE_DERIVED_FROM)
+                .unwrap();
+        }
+        assert_eq!(stored_edges(&u), 3);
+
+        // Deleting the parent deletes the subtree, and with it every edge
+        // that pointed at one of its documents: nothing dangles.
+        assert!(u.doc_delete(&parent).unwrap().0);
+        assert_eq!(stored_edges(&u), 0, "no orphan rows");
+        assert!(u.memory_document_edges(&m).unwrap().is_empty());
+        assert!(u.memory_document_edges(&other).unwrap().is_empty());
+        assert!(u.doc_get("child-doc").unwrap().is_none());
+    }
+
+    #[test]
+    fn the_store_primitive_leaves_validation_to_the_foreign_keys() {
+        let store = Store::open(":memory:").unwrap();
+        assert!(
+            store
+                .add_memory_document_edge("ghost-memory", "ghost-doc", EDGE_DERIVED_FROM)
+                .is_err(),
+            "both foreign keys must hold"
+        );
+        assert!(
+            !store
+                .remove_memory_document_edge("ghost-memory", "ghost-doc")
+                .unwrap()
         );
     }
 }

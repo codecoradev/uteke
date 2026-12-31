@@ -72,7 +72,7 @@ impl Uteke {
     /// A warm-up handle once the embedder is built and caches its results.
     /// It never initialises the embedder, so it is cheap to ask for.
     pub fn embedding_warmer(&self) -> Option<EmbeddingWarmer> {
-        let handle = self.embedder.lock().ok()?.clone()?;
+        let handle = self.embedder.get().ok()?;
         handle.caches_results().then(|| EmbeddingWarmer {
             embedder: handle,
             privacy: self.privacy_config.clone(),
@@ -83,13 +83,33 @@ impl Uteke {
     /// transient failure. A validation error is returned at once.
     pub(crate) fn embed(&self, text: &str) -> Result<Vec<f32>, Error> {
         self.ensure_embedder()?;
-        crate::operations::retry_embed(&self.embedder, text)
+        crate::operations::retry_embed(&self.embedder.current, text)
     }
 
     /// Embed `text` once: no retry, for loops that count failures per row.
     pub(crate) fn embed_once(&self, text: &str) -> Result<Vec<f32>, Error> {
         self.ensure_embedder()?;
         self.with_embedder(|e| e.embed(text))
+    }
+
+    /// Embed `text` with the configured model itself: no fallback, no cache
+    /// (which may hold the fallback's answer). For a pass that promises that
+    /// one model made every vector (#1842).
+    pub(crate) fn embed_with_primary(&self, text: &str) -> Result<Vec<f32>, Error> {
+        self.ensure_embedder()?;
+        self.with_embedder(|e| {
+            let vector = e.embed_primary(text)?;
+            // A server may answer with another width than the configured one.
+            if vector.len() != e.dims() {
+                return Err(Error::validation(format!(
+                    "the model returned a {}d vector, but {}d is configured; set `dims` to {}",
+                    vector.len(),
+                    e.dims(),
+                    vector.len()
+                )));
+            }
+            Ok(vector)
+        })
     }
 
     /// The embedder's maximum sequence length, initialising it if needed.
@@ -104,12 +124,7 @@ impl Uteke {
     ) -> Result<T, Error> {
         // The handle is cloned and the slot lock released before the call, so a
         // slow backend never blocks another embed (#1518).
-        let handle = self
-            .embedder
-            .lock()
-            .map_err(|_| Error::lock("embedder lock"))?
-            .clone()
-            .ok_or_else(|| Error::embed_msg("No embedder configured"))?;
+        let handle = self.embedder.get()?;
         f(handle.as_ref())
     }
 }

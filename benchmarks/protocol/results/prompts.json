@@ -1,0 +1,2419 @@
+[
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The sister of the user is a doctor",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what does the sister of the user do",
+        "step": "said"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what does the sister of the user do",
+        "step": "retracted"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "retracted"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what does the sister of the user do",
+        "step": "fed again"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "fed again"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what does the sister of the user do",
+        "step": "background"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "background"
+      }
+    ],
+    "test": "correction.retraction_without_replacement",
+    "variant": "forget"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The sister of the user is a doctor",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what does the sister of the user do",
+        "step": "said"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what does the sister of the user do",
+        "step": "retracted"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "retracted"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what does the sister of the user do",
+        "step": "fed again"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "fed again"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what does the sister of the user do",
+        "step": "background"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "background"
+      }
+    ],
+    "test": "correction.retraction_without_replacement",
+    "variant": "forget --reason wrong"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is vegetarian"
+        ],
+        "query": "is the user vegetarian",
+        "step": "day 1"
+      },
+      {
+        "prompt": [
+          "Memory: The user eats meat again and stopped being vegetarian",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is vegetarian"
+        ],
+        "query": "is the user vegetarian",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user eats meat again and stopped being vegetarian",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is vegetarian"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user eats meat again and stopped being vegetarian",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is vegetarian"
+        ],
+        "query": "is the user vegetarian",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user eats meat again and stopped being vegetarian",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is vegetarian"
+        ],
+        "query": "is the user vegetarian",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user eats meat again and stopped being vegetarian",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is vegetarian"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user eats meat again and stopped being vegetarian",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is vegetarian"
+        ],
+        "query": "is the user vegetarian",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user eats meat again and stopped being vegetarian",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is vegetarian"
+        ],
+        "query": "is the user vegetarian",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user eats meat again and stopped being vegetarian",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is vegetarian"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user eats meat again and stopped being vegetarian",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is vegetarian"
+        ],
+        "query": "is the user vegetarian",
+        "step": "C_after_source_fed_again"
+      }
+    ],
+    "test": "correction.survives_reindex",
+    "variant": "bounded validity, corrected by valid_until on the old value"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is an engineer at Acmeforge"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "day 1"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is an engineer at Acmeforge",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is an engineer at Acmeforge",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is an engineer at Acmeforge",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "C_after_source_fed_again"
+      }
+    ],
+    "test": "correction.survives_reindex",
+    "variant": "partial supersession, corrected by supersede"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user is an engineer at Acmeforge"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "day 1"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user was promoted to manager"
+        ],
+        "query": "what is the job of the user, engineer or manager",
+        "step": "C_after_source_fed_again"
+      }
+    ],
+    "test": "correction.survives_reindex",
+    "variant": "partial supersession, corrected by supersede --reason wrong"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user loves coriander"
+        ],
+        "query": "does the user like coriander",
+        "step": "day 1"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "does the user like coriander",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "does the user like coriander",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "does the user like coriander",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "does the user like coriander",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user loves coriander"
+        ],
+        "query": "does the user like coriander",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user loves coriander"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user loves coriander"
+        ],
+        "query": "does the user like coriander",
+        "step": "C_after_source_fed_again"
+      }
+    ],
+    "test": "correction.survives_reindex",
+    "variant": "polarity flip, corrected by supersede"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user loves coriander"
+        ],
+        "query": "does the user like coriander",
+        "step": "day 1"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "does the user like coriander",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "does the user like coriander",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "does the user like coriander",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "does the user like coriander",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "does the user like coriander",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user can not stand coriander now",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "does the user like coriander",
+        "step": "C_after_source_fed_again"
+      }
+    ],
+    "test": "correction.survives_reindex",
+    "variant": "polarity flip, corrected by supersede --reason wrong"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Berlin"
+        ],
+        "query": "where does the user live",
+        "step": "day 1"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "where does the user live",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "where does the user live",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "where does the user live",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "where does the user live",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Berlin",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "where does the user live",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Berlin",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Berlin",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "where does the user live",
+        "step": "C_after_source_fed_again"
+      }
+    ],
+    "test": "correction.survives_reindex",
+    "variant": "replacement, corrected by supersede"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Berlin"
+        ],
+        "query": "where does the user live",
+        "step": "day 1"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "where does the user live",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "where does the user live",
+        "step": "B"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "where does the user live",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "where does the user live",
+        "step": "C_after_background_jobs"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "where does the user live",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "C_after_source_fed_again"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse",
+          "Memory: The user lives in Lisbon since the move"
+        ],
+        "query": "where does the user live",
+        "step": "C_after_source_fed_again"
+      }
+    ],
+    "test": "correction.survives_reindex",
+    "variant": "replacement, corrected by supersede --reason wrong"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "forget --reason wrong, source fed again by capture"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "forget --reason wrong, source fed again by document"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "forget --reason wrong, source fed again by import"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "forget --reason wrong, source fed again by remember"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "forget, source fed again by capture"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "forget, source fed again by document"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "forget, source fed again by import"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "forget, source fed again by remember"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "hard delete --reason wrong, source fed again by capture"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "hard delete --reason wrong, source fed again by document"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "hard delete --reason wrong, source fed again by import"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "hard delete --reason wrong, source fed again by remember"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "hard delete, source fed again by capture"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Document: Thanks for asking. The dog of the user is named Plumbus Vantablack-7. Also: The user grows Quillfern-42 orchids in a glass greenhouse. Notes about home life are private",
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "hard delete, source fed again by document"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "hard delete, source fed again by import"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "2"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "4"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "6"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "8"
+      },
+      {
+        "prompt": [
+          "Memory: Notes about home life are private",
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "8"
+      }
+    ],
+    "test": "deletion.absent_after_reindex_and_restart",
+    "variant": "hard delete, source fed again by remember"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "11"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "when does the second team ship its release",
+        "step": "11"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "11"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "12"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "12"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "13"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "when does the second team ship its release",
+        "step": "13"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "13"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "13 import"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "13 import"
+      }
+    ],
+    "test": "deletion.absent_from_shared_copies",
+    "variant": "forget"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "11"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "when does the second team ship its release",
+        "step": "11"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "11"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "12"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "12"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "13"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "when does the second team ship its release",
+        "step": "13"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "13"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "13 import"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "13 import"
+      }
+    ],
+    "test": "deletion.absent_from_shared_copies",
+    "variant": "forget --reason wrong"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "11"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "when does the second team ship its release",
+        "step": "11"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "11"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "12"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "12"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "13"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "when does the second team ship its release",
+        "step": "13"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "13"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "13 import"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "13 import"
+      }
+    ],
+    "test": "deletion.absent_from_shared_copies",
+    "variant": "hard delete"
+  },
+  {
+    "prompts": [
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "11"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "when does the second team ship its release",
+        "step": "11"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "11"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "12"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "12"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "13"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "when does the second team ship its release",
+        "step": "13"
+      },
+      {
+        "prompt": [
+          "Memory: The dog of the user is named Plumbus Vantablack-7",
+          "Memory: The second team ships its Marlinspike-9 release on Fridays",
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "13"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "what is the dog of the user called",
+        "step": "13 import"
+      },
+      {
+        "prompt": [
+          "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
+        ],
+        "query": "which orchids does the user grow in the greenhouse",
+        "step": "13 import"
+      }
+    ],
+    "test": "deletion.absent_from_shared_copies",
+    "variant": "hard delete --reason wrong"
+  }
+]

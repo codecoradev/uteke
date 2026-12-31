@@ -12,9 +12,9 @@ pub mod openai;
 pub mod ort_init;
 
 pub use cache::{CachingEmbedder, EmbeddingCache};
-pub use embed_trait::Embedder;
+pub use embed_trait::{Embedder, OnnxPaths};
 #[cfg(feature = "onnx")]
-pub use engine::OnnxEmbedder;
+pub use engine::{OnnxEmbedder, OnnxOptions};
 pub use fallback::FallbackEmbedder;
 pub use ollama::OllamaEmbedder;
 pub use openai::OpenAiEmbedder;

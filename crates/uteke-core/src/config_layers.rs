@@ -63,6 +63,9 @@ pub const UNTRUSTED_PROJECT_KEYS: &[&str] = &[
     "capture",
     // Room id rule (#1715): a cloned repository must not loosen it.
     "rooms",
+    // Per-prompt recall in the agent hooks: a cloned repository must not make
+    // the user's prompts query their store and add the hits to the context.
+    "hooks",
 ];
 
 /// The files to resolve. Missing files are fine.
@@ -437,6 +440,8 @@ auto_dream_enabled = true
 enabled = true
 [rooms]
 require_category_title = false
+[hooks]
+prompt_recall = true
 [recall]
 min_score = 0.3
 [tier]
@@ -452,6 +457,7 @@ hot_days = 1
             "maintenance",
             "capture",
             "rooms",
+            "hooks",
         ] {
             assert!(
                 removed.contains(&section.to_string()),

@@ -16,7 +16,7 @@ See the [Installation guide](/install) for all methods (Cargo, binary, Docker).
 
 ## Interactive Onboarding
 
-New to uteke? Run the onboarding wizard — it detects your install, configures extraction, tests your memory system, and introduces Rooms:
+New to uteke? Run the onboarding wizard: it detects your install, configures extraction, tests your memory system, and introduces Rooms:
 
 ```bash
 uteke onboard
@@ -30,17 +30,17 @@ uteke onboard --yes --agent hermes
 
 The wizard covers:
 
-1. **Install detection** — checks if `uteke` is on PATH and if a store exists
-2. **Agent selection** — Hermes, Claude, Cursor, Pi, or OpenCode
-3. **Integration mode** — manual tool (explicit calls) vs memory-provider (auto recall + extraction)
-4. **Namespace** — keep `default`; namespaces are deprecated in favour of rooms, tags and author
-5. **Extraction configuration** — choose offline (rule-based, zero API), external LLM (OpenAI-compatible), or manual-only
-6. **Feature toggles** — Aging, Auto-maintenance, Graph rerank, Salience/Recency boost, Server mode
-7. **Config write** — generates `~/.codecora/uteke/uteke.toml` with your choices
-8. **Agent init** — runs `uteke init --agent <your-choice>` automatically
-9. **Memory system test** — stores and recalls a test memory to verify everything works
-10. **Rooms intro** — optionally creates your first Room for multi-agent memory sharing
-11. **Feature showcase** — prints all uteke commands grouped by category
+1. **Install detection**: checks if `uteke` is on PATH and if a store exists
+2. **Agent selection**: Hermes, Claude, Cursor, Pi, or OpenCode
+3. **Integration mode**: manual tool (explicit calls) vs memory-provider (auto recall + extraction)
+4. **Namespace**: keep `default`; namespaces are deprecated in favour of rooms, tags and author
+5. **Extraction configuration**: choose offline (rule-based, zero API), external LLM (OpenAI-compatible), or manual-only
+6. **Feature toggles**: Aging, Auto-maintenance, Graph rerank, Salience/Recency boost, Server mode
+7. **Config write**: generates `~/.codecora/uteke/uteke.toml` with your choices
+8. **Agent init**: runs `uteke init --agent <your-choice>` automatically
+9. **Memory system test**: stores and recalls a test memory to verify everything works
+10. **Rooms intro**: optionally creates your first Room for multi-agent memory sharing
+11. **Feature showcase**: prints all uteke commands grouped by category
 
 ## Your First Memory
 
@@ -101,7 +101,7 @@ See [Rooms](rooms.md) for linking documents and moving memories between rooms.
 
 ## Recall Cache
 
-The recall cache eliminates redundant embedding for repeated queries (~50ms savings). It's automatic — no configuration needed. Use `--context` for AI-prompt formatted output:
+The recall cache eliminates redundant embedding for repeated queries (~50ms savings). It's automatic: no configuration needed. Use `--context` for AI-prompt formatted output:
 
 ```bash
 # AI-optimized context output
@@ -127,7 +127,7 @@ uteke import notes.txt --extract
 
 Add uteke as an MCP server to your AI coding agent in seconds:
 
-**Claude Code** — add to `.mcp.json`:
+**Claude Code**. Add to `.mcp.json`:
 
 ```json
 { "mcpServers": { "uteke": { "command": "uteke-mcp" } } }
@@ -142,11 +142,37 @@ Add uteke as an MCP server to your AI coding agent in seconds:
 See [MCP Server](/mcp) for all supported clients and tools.
 
 > 💡 **Hermes users?** Three integration modes available:
-> - **Mode C (shell hook):** Lightest — automatic recall via `pre_llm_call` hook, no plugin/daemon needed. See [Hermes integration](/integrations/hermes).
-> - **Mode B (memory-provider):** Full auto — `uteke init --agent hermes --memory-provider`. Automatic recall + LLM fact extraction.
-> - **Mode A (uteke-tool):** Manual — `uteke init --agent hermes`. Explicit `uteke(action="...")` calls with multi-agent room support.
+> - **Mode C (shell hook):** Lightest: automatic recall via `pre_llm_call` hook, no plugin/daemon needed. See [Hermes integration](/integrations/hermes).
+> - **Mode B (memory-provider):** Full auto: `uteke init --agent hermes --memory-provider`. Automatic recall + LLM fact extraction.
+> - **Mode A (uteke-tool):** Manual: `uteke init --agent hermes`. Explicit `uteke(action="...")` calls with multi-agent room support.
 >
 > The install script installs all three binaries (`uteke`, `uteke-serve`, `uteke-mcp`) so MCP integration is available immediately.
+
+## Cloud Mode
+
+Everything above runs on your machine. With one environment pair, the same CLI talks to a remote uteke store instead:
+
+```bash
+export UTEKE_BASE_URL=https://uteke.app/api/v2
+export UTEKE_CLOUD_TOKEN=<your key>
+
+uteke remember "deploy checklist lives in the runbook"   # stored remotely
+uteke recall "deploy checklist"
+```
+
+The routed commands (`remember`, `recall`, `search`, `list`, `get`, `stats`, `forget`, `room`, `doc`) talk to the remote store; anything else is refused while cloud mode is active: unset `UTEKE_BASE_URL` (or pass `--store`) to run it locally.
+
+For hook-based agents (Claude Code, Codex, Cursor), wire the installed hooks to the remote store in one command:
+
+```bash
+UTEKE_CLOUD_TOKEN=<key> uteke connect claude --cloud https://uteke.app/api/v2
+```
+
+::: warning What cloud mode sends — and how to delete it
+With `UTEKE_BASE_URL` set, the payload of every routed command goes to that endpoint and is stored there instead of your local store: the text you `remember`, the query text of `recall`/`search`, document content (`doc create`), and skill packages (`skill push`). Unrouted commands (`dream`, `graph`, `doctor`, `import`) are **refused** while cloud mode is active — unset `UTEKE_BASE_URL` (or pass `--store`) to run them locally. Keep the `[privacy]` secret filter on (default `redact` — `mode = "off"` stores secrets verbatim) when you route to a remote store. Cloud-stored content is deleted with the same routed commands: `uteke forget` for memories, `doc delete` for documents. Retention and account-level deletion are governed by the Uteke Cloud privacy notice.
+:::
+
+Details: [Configuration → Cloud Mode](/configuration#cloud-mode-1791). To share agent skills through the cloud registry, see [Skills](/skills).
 
 ## Troubleshooting
 
@@ -183,12 +209,13 @@ Copy the entire folder to back up or transfer to another machine.
 
 ## Next Steps
 
-- [Installation](/install) — all install methods
-- [Rooms](/rooms) — **multi-agent shared memory with author attribution**
-- [Time-Travel Queries](/time-travel) — recall memories at any point in time
-- [Smart Decay](/smart-decay) — pinning, importance scoring, aging
-- [Relationship Graph](/relationship-graph) — link and traverse memories
-- [Benchmarks](/benchmarks) — performance numbers
-- [MCP Server](/mcp) — AI agent integration
-- [CLI Reference](/cli-reference) — complete command reference
-- [Configuration](/configuration) — config file and options
+- [Installation](/install): all install methods
+- [Rooms](/rooms): **multi-agent shared memory with author attribution**
+- [Time-Travel Queries](/time-travel): recall memories at any point in time
+- [Smart Decay](/smart-decay): pinning, importance scoring, aging
+- [Relationship Graph](/relationship-graph): link and traverse memories
+- [Benchmarks](/benchmarks): performance numbers
+- [MCP Server](/mcp): AI agent integration
+- [Skills](/skills): store, approve and sync agent skill packages
+- [CLI Reference](/cli-reference): complete command reference
+- [Configuration](/configuration): config file and options

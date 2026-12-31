@@ -139,6 +139,20 @@ CREATE TABLE IF NOT EXISTS document_chunks (
 CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc ON document_chunks(document_id);
 CREATE INDEX IF NOT EXISTS idx_doc_chunks_heading ON document_chunks(heading);
 
+-- v29: provenance edges from a memory to the document it came from (#1846).
+-- Both foreign keys cascade: deleting the memory or the document removes the edge.
+CREATE TABLE IF NOT EXISTS memory_document_edges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    edge_type TEXT NOT NULL COLLATE NOCASE DEFAULT 'derived_from',
+    created_at TEXT NOT NULL,
+    UNIQUE(memory_id, document_id, edge_type)
+);
+CREATE INDEX IF NOT EXISTS idx_memory_document_edges_memory ON memory_document_edges(memory_id);
+CREATE INDEX IF NOT EXISTS idx_memory_document_edges_document ON memory_document_edges(document_id);
+CREATE INDEX IF NOT EXISTS idx_memory_document_edges_type ON memory_document_edges(edge_type);
+
 -- v3: Room-based collaborative memory tables.
 CREATE TABLE IF NOT EXISTS rooms (
     id TEXT PRIMARY KEY,
@@ -209,6 +223,24 @@ CREATE TABLE IF NOT EXISTS observations (
     namespace    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_observations_status ON observations(status, session_id);
+
+-- v30: which embedder produced the persisted vectors (#1842). Fresh DBs are
+-- stamped at the current version without running migrations, so the table
+-- lives here AND in migration v29_to_v30 for existing databases.
+CREATE TABLE IF NOT EXISTS embedding_meta (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- v31: marks of forgotten texts, which capture does not store again (#1911).
+-- Not touched by prune or a hard delete.
+CREATE TABLE IF NOT EXISTS forgotten_values (
+    hash         TEXT NOT NULL,
+    namespace    TEXT NOT NULL,
+    forgotten_at TEXT NOT NULL,
+    PRIMARY KEY (hash, namespace)
+);
 "#;
 
 /// Indexes that depend on migration-added columns.
@@ -227,7 +259,7 @@ pub(super) const SCHEMA_INDEXES: &[&str] = &[
 ];
 
 /// Current schema version. Increment when adding migrations.
-pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 28;
+pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 31;
 
 /// Persistent SQLite store for memories.
 pub struct Store {
@@ -669,14 +701,16 @@ pub(crate) fn serialize_embedding(embedding: &[f32]) -> Vec<u8> {
 
 /// Deserialize an embedding vector from a byte blob.
 pub(super) fn deserialize_embedding(blob: &[u8]) -> Vec<f32> {
-    if blob.len() % 4 != 0 {
+    if !blob.len().is_multiple_of(4) {
         tracing::warn!(
             "Embedding blob length ({}) is not a multiple of 4, trailing bytes will be skipped",
             blob.len()
         );
     }
-    blob.chunks_exact(4)
-        .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+    blob.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|chunk| f32::from_le_bytes(*chunk))
         .collect()
 }
 
@@ -2208,6 +2242,119 @@ mod tests {
         // Reopening at the current version is a no-op.
         drop(store);
         assert!(Store::open(path).is_ok());
+    }
+
+    /// Rows of `sqlite_master` for `memory_document_edges` (#1846): the table
+    /// and its three named indexes, so 4 when the schema is complete.
+    fn memory_document_edges_objects(conn: &rusqlite::Connection) -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master
+             WHERE (type = 'table' AND name = 'memory_document_edges')
+                OR (type = 'index' AND tbl_name = 'memory_document_edges'
+                    AND name LIKE 'idx_memory_document_edges_%')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    /// #1842: a v29 store (no `embedding_meta`) reopens at the current version
+    /// with the table, its rows, and no claim about who embedded them.
+    #[test]
+    fn test_migration_v30_adds_embedding_meta() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v29.db");
+        let path = path.to_str().unwrap();
+        {
+            let store = Store::open(path).unwrap();
+            store
+                .insert(&make_test_memory("old", "legacy memory", &[]))
+                .unwrap();
+            store
+                .conn
+                .execute_batch("DROP TABLE embedding_meta; UPDATE schema_version SET version = 29;")
+                .unwrap();
+        }
+        let store = Store::open(path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), CURRENT_SCHEMA_VERSION);
+        assert!(store.get_by_id("old").unwrap().is_some());
+        assert_eq!(store.embedding_identity().unwrap(), None);
+        store.set_embedding_identity("m:3").unwrap();
+        assert_eq!(store.embedding_identity().unwrap().as_deref(), Some("m:3"));
+    }
+
+    /// #1846: a v28 store (no `memory_document_edges`) reopens at the current
+    /// version with the table and its indexes, and keeps its rows.
+    #[test]
+    fn test_migration_v29_adds_memory_document_edges() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v28.db");
+        let path = path.to_str().unwrap();
+        {
+            let store = Store::open(path).unwrap();
+            store
+                .insert(&make_test_memory("old", "legacy memory", &[]))
+                .unwrap();
+            store
+                .conn
+                .execute_batch(
+                    "DROP TABLE memory_document_edges;
+                     UPDATE schema_version SET version = 28;",
+                )
+                .unwrap();
+        }
+        let store = Store::open(path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), CURRENT_SCHEMA_VERSION);
+        assert!(
+            store.get_by_id("old").unwrap().is_some(),
+            "rows survive the migration"
+        );
+        assert_eq!(
+            memory_document_edges_objects(&store.conn),
+            4,
+            "the table and its three indexes"
+        );
+        // Reopening at the current version is a no-op.
+        drop(store);
+        assert!(Store::open(path).is_ok());
+    }
+
+    /// #1846: a fresh store never runs a migration, so the base schema alone
+    /// must give it `memory_document_edges`, cascading on both foreign keys.
+    #[test]
+    fn fresh_store_has_memory_document_edges() {
+        let store = Store::open(":memory:").unwrap();
+        assert_eq!(memory_document_edges_objects(&store.conn), 4);
+        let mut cascades: Vec<(String, String, String)> = store
+            .conn
+            .prepare("PRAGMA foreign_key_list(memory_document_edges)")
+            .unwrap()
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(6)?,
+                ))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        cascades.sort();
+        assert_eq!(
+            cascades,
+            vec![
+                (
+                    "documents".to_string(),
+                    "document_id".to_string(),
+                    "CASCADE".to_string()
+                ),
+                (
+                    "memories".to_string(),
+                    "memory_id".to_string(),
+                    "CASCADE".to_string()
+                ),
+            ]
+        );
     }
 
     /// #1804: on a store with enough rows, the per-namespace query is served

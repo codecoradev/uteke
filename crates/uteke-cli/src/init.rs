@@ -162,17 +162,17 @@ uteke remember "Auth uses JWT with 24h expiry" --tags auth,security
 
     std::fs::write(&md_path, md_content).map_err(|e| format!("Failed to write UTEKE.md: {e}"))?;
 
-    // Try to add reference to CLAUDE.md
+    // CLAUDE.md is read into every session; a bare link to UTEKE.md is not, so put the
+    // when-to-recall rule in CLAUDE.md itself.
     let claude_md = cwd.join("CLAUDE.md");
+    let mut claude_md_updated = false;
     if claude_md.exists() {
         let existing = std::fs::read_to_string(&claude_md)
             .map_err(|e| format!("Failed to read CLAUDE.md: {e}"))?;
-        if !existing.contains("UTEKE.md") {
-            let updated = format!(
-                "{existing}\n\n## Uteke Memory\n\nSee [UTEKE.md](UTEKE.md) for uteke memory commands.\n"
-            );
+        if let Some(updated) = merge_claude_md(&existing) {
             std::fs::write(&claude_md, updated)
                 .map_err(|e| format!("Failed to update CLAUDE.md: {e}"))?;
+            claude_md_updated = true;
         }
     }
 
@@ -185,13 +185,44 @@ uteke remember "Auth uses JWT with 24h expiry" --tags auth,security
         println!("{obj}");
     } else {
         println!("✓ Claude integration installed: {}", md_path.display());
-        if claude_md.exists() {
-            println!("  Reference added to CLAUDE.md");
+        if claude_md_updated {
+            println!("  Memory rule added to CLAUDE.md");
+        } else if claude_md.exists() {
+            println!("  CLAUDE.md already has the memory rule");
         } else {
-            println!("  Tip: Create CLAUDE.md and add a reference to UTEKE.md");
+            println!(
+                "  No CLAUDE.md here. Add this to the one you use, so every session sees it:\n"
+            );
+            println!("{}", claude_md_section());
         }
+        println!("  Optional: `uteke connect claude` installs hooks that recall at session start.");
     }
     Ok(())
+}
+
+/// The memory section for CLAUDE.md: the shared when-to-recall rule plus a pointer to UTEKE.md.
+fn claude_md_section() -> String {
+    format!(
+        "{CLAUDE_MD_HEADING}\n\n{}\n\nCommands and examples: see [UTEKE.md](UTEKE.md).\n",
+        uteke_core::guide::RECALL_WHEN
+    )
+}
+
+const CLAUDE_MD_HEADING: &str = "## Uteke Memory";
+
+/// `existing` CLAUDE.md with the memory rule added, or `None` when it already carries it.
+/// An older bare "See UTEKE.md" section is kept; the rule is appended after it.
+fn merge_claude_md(existing: &str) -> Option<String> {
+    if existing.contains(uteke_core::guide::RECALL_WHEN) {
+        return None;
+    }
+    let section = claude_md_section();
+    let trimmed = existing.trim_end();
+    Some(if trimmed.is_empty() {
+        section
+    } else {
+        format!("{trimmed}\n\n{section}")
+    })
 }
 
 /// Initialize uteke integration for Cursor.
@@ -721,6 +752,25 @@ fn init_hermes_memory_provider(json: bool) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn the_claude_md_rule_is_added_once_and_keeps_existing_text() {
+        let existing =
+            "# Project\n\n## Uteke Memory\n\nSee [UTEKE.md](UTEKE.md) for uteke memory commands.\n";
+        let merged = merge_claude_md(existing).expect("the rule is missing");
+        assert!(merged.starts_with("# Project"));
+        assert!(merged.contains("See [UTEKE.md](UTEKE.md) for uteke memory commands."));
+        assert!(merged.contains(uteke_core::guide::RECALL_WHEN));
+        // running init again changes nothing
+        assert_eq!(merge_claude_md(&merged), None);
+    }
+
+    #[test]
+    fn an_empty_claude_md_becomes_just_the_section() {
+        assert_eq!(merge_claude_md("").unwrap(), claude_md_section());
+    }
+
     /// The Hermes memory-provider templates are embedded at build time. Guard
     /// against them going missing or losing their entry points.
     const INIT_PY: &str = include_str!("../assets/hermes-uteke-memory/__init__.py.tmpl");

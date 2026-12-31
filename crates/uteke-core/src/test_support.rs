@@ -5,6 +5,9 @@
 
 use std::sync::{Arc, Mutex};
 
+/// For the protocol harness, which checks what the embedding cache keeps (#1882).
+pub use crate::embed::{CachingEmbedder, EmbeddingCache};
+
 /// The bag-of-words vector of `text`, hashed into 64 dimensions: texts sharing
 /// words get similar vectors, so recall can run without the ONNX model.
 fn keyword_vector(text: &str) -> Vec<f32> {
@@ -155,6 +158,7 @@ pub fn doc_upsert_in_namespace(
 pub fn doc_upsert_unembedded(u: &crate::Uteke, slug: &str, content: &str) -> String {
     u.doc_upsert_inner(slug, slug, content, &[], None, None, true)
         .expect("doc_upsert_inner")
+        .id
 }
 
 /// Query that matches every record of [`seed_two_scopes`] in both namespaces.

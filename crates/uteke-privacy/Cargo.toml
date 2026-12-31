@@ -4,7 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-rust-version.workspace = true
+# Lower than the workspace: this crate needs no ONNX runtime.
+rust-version = "1.85"
 description = "Secret detector and redactor shared by uteke and tole: AWS, GitHub, npm, Slack, Google keys, bearer, JWT, URL passwords and NAME=value secrets, masked in a shape-preserving way"
 readme = "README.md"
 keywords = ["secrets", "redaction", "privacy", "security", "scanner"]

@@ -7,6 +7,10 @@ use rusqlite::params;
 
 use super::store::row_to_memory;
 
+/// The BM25 rank, read by name: a new memory column moved it once, and the
+/// `fts5` strategy then scored by recall count (#1892).
+const RANK_COLUMN: &str = "rank";
+
 impl super::Store {
     /// Check if the FTS5 virtual table exists.
     pub fn fts5_exists(&self) -> Result<bool, Error> {
@@ -125,7 +129,7 @@ impl super::Store {
                 let rows = stmt
                     .query_map(params![fts_query, ns, limit as i64], |row| {
                         let memory = row_to_memory(row)?;
-                        let rank: f64 = row.get(22)?;
+                        let rank: f64 = row.get(RANK_COLUMN)?;
                         Ok((memory, rank))
                     })
                     .map_err(|e| Error::db("execute FTS5 search", e))?;
@@ -142,7 +146,7 @@ impl super::Store {
                 let rows = stmt
                     .query_map(params![fts_query, limit as i64], |row| {
                         let memory = row_to_memory(row)?;
-                        let rank: f64 = row.get(22)?;
+                        let rank: f64 = row.get(RANK_COLUMN)?;
                         Ok((memory, rank))
                     })
                     .map_err(|e| Error::db("execute FTS5 search", e))?;
@@ -216,7 +220,7 @@ impl super::Store {
                 let rows = stmt
                     .query_map(params![fts_query, ns, limit as i64], |row| {
                         let memory = row_to_memory(row)?;
-                        let rank: f64 = row.get(22)?;
+                        let rank: f64 = row.get(RANK_COLUMN)?;
                         Ok((memory, rank))
                     })
                     .map_err(|e| Error::db("execute FTS5 token search", e))?;
@@ -233,7 +237,7 @@ impl super::Store {
                 let rows = stmt
                     .query_map(params![fts_query, limit as i64], |row| {
                         let memory = row_to_memory(row)?;
-                        let rank: f64 = row.get(22)?;
+                        let rank: f64 = row.get(RANK_COLUMN)?;
                         Ok((memory, rank))
                     })
                     .map_err(|e| Error::db("execute FTS5 token search", e))?;

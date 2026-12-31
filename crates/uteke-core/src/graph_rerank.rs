@@ -79,6 +79,18 @@ impl GraphRerankConfig {
     }
 }
 
+/// The live edges that touch `n` ids, bound once per direction.
+fn signals_sql(n: usize) -> String {
+    let ids = vec!["?"; n].join(", ");
+    format!(
+        "SELECT e.source_id, e.target_id, e.edge_type FROM memory_edges e
+         JOIN memories s ON s.id = e.source_id AND +s.deprecated = 0
+         JOIN memories t ON t.id = e.target_id AND +t.deprecated = 0
+         WHERE e.rowid IN (SELECT rowid FROM memory_edges WHERE source_id IN ({ids})
+                        UNION SELECT rowid FROM memory_edges WHERE target_id IN ({ids}))"
+    )
+}
+
 /// Batch-compute graph signals for a set of candidate memory ids.
 ///
 /// Issues a single SQL query fetching every edge that touches any candidate
@@ -111,23 +123,13 @@ pub fn compute_graph_signals(
         out
     };
 
-    // Build `IN (?, ?, ...)` placeholder list. We bind each id twice (once for
-    // the source_id IN clause, once for target_id) so a single scan over
-    // memory_edges suffices — no UNION, no second query.
-    let placeholders = std::iter::repeat_n("?", unique_ids.len())
-        .collect::<Vec<_>>()
-        .join(", ");
     // Only edges between LIVE memories count. soft_delete_only is the default,
     // so forget/deprecate leaves edges pointing at deprecated memories behind;
     // counting them would boost a result for links to things the user retired.
-    let sql = format!(
-        "SELECT e.source_id, e.target_id, e.edge_type FROM memory_edges e
-         JOIN memories s ON s.id = e.source_id AND s.deprecated = 0
-         JOIN memories t ON t.id = e.target_id AND t.deprecated = 0
-         WHERE e.source_id IN ({src}) OR e.target_id IN ({tgt})",
-        src = placeholders,
-        tgt = placeholders,
-    );
+    // The edges come from their own indexes, one lookup per direction; the `+`
+    // keeps SQLite from starting at the `deprecated` index, which matches
+    // nearly every memory (#1888).
+    let sql = signals_sql(unique_ids.len());
 
     // Bind params: ids for the source clause, then the same ids for the target clause.
     let mut all_params: Vec<&str> = Vec::with_capacity(unique_ids.len() * 2);
@@ -255,6 +257,28 @@ mod tests {
     use super::*;
     use crate::memory::types::{Memory, SearchResult};
     use rusqlite::Connection;
+
+    /// On the real schema: neither every memory nor every edge is read (#1888).
+    #[test]
+    fn the_signals_query_starts_at_the_edges_of_the_candidates() {
+        let store = crate::memory::store::Store::open(":memory:").unwrap();
+        let plan: Vec<String> = store
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", signals_sql(2)))
+            .unwrap()
+            .query_map(["a", "b", "a", "b"], |r| r.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for part in [
+            "(source_id=?)",
+            "(target_id=?)",
+            "SEARCH e USING INTEGER PRIMARY KEY",
+        ] {
+            assert!(plan.iter().any(|p| p.contains(part)), "{part}: {plan:?}");
+        }
+        assert!(!plan.iter().any(|p| p.contains("deprecated")), "{plan:?}");
+    }
 
     /// Build an in-memory DB with the `memory_edges` table populated from a
     /// list of `(source, target, edge_type)` tuples.

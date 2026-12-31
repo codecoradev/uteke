@@ -7,6 +7,13 @@ use rusqlite::{OptionalExtension, params};
 
 use super::store::{row_to_memory, serialize_embedding};
 
+/// The `+` keeps SQLite off the `deprecated` index: nearly every row matches
+/// there, so it read the whole store to check a handful of ids (#1888).
+const LIVE_IDS_SQL: &str = "SELECT id FROM memories \
+     WHERE id IN (SELECT value FROM json_each(?1)) \
+       AND +deprecated = 0 \
+       AND (?2 IS NULL OR namespace = ?2)";
+
 /// Detect whether content is valid JSON (object or array).
 /// Returns "json" if it parses as JSON and starts with `{` or `[`, otherwise "text".
 pub fn detect_content_type(content: &str) -> &'static str {
@@ -17,6 +24,15 @@ pub fn detect_content_type(content: &str) -> &'static str {
         "json"
     } else {
         "text"
+    }
+}
+
+/// The text a memory is embedded as: JSON is flattened first.
+pub(crate) fn embedding_text(content: &str) -> String {
+    if detect_content_type(content) == "json" {
+        flatten_json_for_embedding(content)
+    } else {
+        content.to_string()
     }
 }
 
@@ -352,13 +368,13 @@ impl super::Store {
     /// does not exist. Always sets `updated_at` to the provided timestamp.
     ///
     /// When `tags` is `Some`, performs dual-write: replaces junction table.
-    /// When `content` is `Some`, caller must handle embedding regeneration
-    /// separately (via `VectorIndex::insert` with the new embedding).
+    /// `content` comes with its new vector: a rebuild of the index reads the
+    /// vectors from here, so one that only reached the index would be undone.
     #[allow(clippy::too_many_arguments)]
     pub fn update_fields(
         &self,
         id: &str,
-        content: Option<&str>,
+        content: Option<(&str, &[f32])>,
         tags: Option<&[String]>,
         metadata: Option<&serde_json::Value>,
         importance: Option<f64>,
@@ -373,9 +389,11 @@ impl super::Store {
         set_clauses.push("updated_at = ?".to_string());
         params_vec.push(Box::new(updated_at.to_rfc3339()));
 
-        if let Some(c) = content {
+        if let Some((c, embedding)) = content {
             set_clauses.push("content = ?".to_string());
             params_vec.push(Box::new(c.to_string()));
+            set_clauses.push("embedding = ?".to_string());
+            params_vec.push(Box::new(super::store::serialize_embedding(embedding)));
             // Detect content_type for JSON content
             let ct = detect_content_type(c);
             set_clauses.push("content_type = ?".to_string());
@@ -456,7 +474,7 @@ impl super::Store {
         // the same shape as uteke-cloud #354). Both happen in this
         // transaction: if either fails, the content write rolls back, so a
         // hash mismatch only ever means the content changed outside the API.
-        if let (Some(c), true) = (content, rows > 0) {
+        if let (Some((c, _)), true) = (content, rows > 0) {
             let new_hash = crate::provenance::content_hash(c);
             tx.execute(
                 "UPDATE memories SET source_hash = ?1 WHERE id = ?2",
@@ -658,6 +676,27 @@ impl super::Store {
         Ok(memories)
     }
 
+    /// The current vector of an index key, a memory id or `chunk:<id>`; `None`
+    /// for one that is gone, deprecated or not embedded yet.
+    pub(crate) fn stored_vector(&self, key: &str) -> Result<Option<Vec<f32>>, Error> {
+        let (sql, id) = match key.strip_prefix("chunk:") {
+            Some(chunk) => ("SELECT embedding FROM document_chunks WHERE id = ?1", chunk),
+            None => (
+                "SELECT embedding FROM memories WHERE id = ?1 AND deprecated = 0",
+                key,
+            ),
+        };
+        let blob: Option<Option<Vec<u8>>> = self
+            .conn
+            .query_row(sql, params![id], |row| row.get(0))
+            .optional()
+            .map_err(|e| Error::db("read stored vector", e))?;
+        Ok(blob
+            .flatten()
+            .map(|b| super::store::deserialize_embedding(&b))
+            .filter(|v| !v.is_empty()))
+    }
+
     /// Load all memories for index rebuilding, optionally filtered by namespace.
     pub fn load_all(&self, namespace: Option<&str>) -> Result<Vec<Memory>, Error> {
         // Filter out NULL embeddings — they cannot be inserted into the vector
@@ -770,6 +809,105 @@ impl super::Store {
         Ok(memories)
     }
 
+    /// `(id, content)` of every memory, deprecated ones included (#1842).
+    pub(crate) fn all_memory_texts(&self) -> Result<Vec<(String, String)>, Error> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, content FROM memories ORDER BY created_at")
+            .map_err(|e| Error::db("prepare memory texts", e))?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(|e| Error::db("read memory texts", e))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| Error::db("read memory texts", e))
+    }
+
+    /// Store the vector of `content` and touch nothing else. `false` when the
+    /// memory is gone or its text is another one by now.
+    pub(crate) fn set_memory_embedding(
+        &self,
+        id: &str,
+        content: &str,
+        embedding: &[f32],
+    ) -> Result<bool, Error> {
+        self.conn
+            .execute(
+                "UPDATE memories SET embedding = ?1 WHERE id = ?2 AND content = ?3",
+                params![serialize_embedding(embedding), id, content],
+            )
+            .map(|rows| rows > 0)
+            .map_err(|e| Error::db("set memory embedding", e))
+    }
+
+    /// The recorded embedding identity — what produced the persisted vectors
+    /// (#1842). `None` for stores predating the fingerprint (identity
+    /// unknown; doctor reports it as such until the first
+    /// `repair --reembed --force` stamps it).
+    pub fn embedding_identity(&self) -> Result<Option<String>, Error> {
+        self.conn
+            .query_row(
+                "SELECT value FROM embedding_meta WHERE key = 'identity'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .map(Some)
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                e => Err(Error::db("read embedding identity", e)),
+            })
+    }
+
+    /// Record the embedding identity of the vectors in this store (#1842).
+    pub fn set_embedding_identity(&self, identity: &str) -> Result<(), Error> {
+        self.conn
+            .execute(
+                "INSERT INTO embedding_meta (key, value, updated_at) \
+                 VALUES ('identity', ?1, strftime('%Y-%m-%dT%H:%M:%fZ','now')) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![identity],
+            )
+            .map(|_| ())
+            .map_err(|e| Error::db("write embedding identity", e))
+    }
+
+    /// Whether ANY persisted vector exists (memories or document chunks).
+    /// A store without vectors is fresh: the first embedder that builds
+    /// stamps its identity (#1842). EXISTS probes, not COUNTs — this runs
+    /// on every open and must not scan every embedding BLOB on populated
+    /// stores.
+    pub fn has_persisted_vectors(&self) -> Result<bool, Error> {
+        let has_memory_vector: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM memories WHERE embedding IS NOT NULL AND length(embedding) > 0)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| Error::db("probe persisted memory vectors", e))?;
+        let has_chunk_vector: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM document_chunks WHERE embedding IS NOT NULL AND length(embedding) > 0)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| Error::db("probe persisted chunk vectors", e))?;
+        Ok(has_memory_vector || has_chunk_vector)
+    }
+
+    /// Count live memories whose content exceeds `min_chars` characters —
+    /// a heuristic for entries that exceed the embedder's token context
+    /// and were truncated at embed time (#1842).
+    pub fn count_contents_over(&self, min_chars: i64) -> Result<i64, Error> {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM memories WHERE deprecated = 0 AND length(content) > ?1",
+                params![min_chars],
+                |row| row.get::<_, i64>(0),
+            )
+            .map_err(|e| Error::db("count long contents", e))
+    }
+
     /// Count total memories, optionally filtered by namespace.
     /// Count ACTIVE (non-deprecated) memories, optionally filtered by namespace.
     ///
@@ -858,12 +996,7 @@ impl super::Store {
             .map_err(|e| Error::Validation(format!("candidate id list: {e}")))?;
         let mut stmt = self
             .conn
-            .prepare(
-                "SELECT id FROM memories \
-                 WHERE id IN (SELECT value FROM json_each(?1)) \
-                   AND deprecated = 0 \
-                   AND (?2 IS NULL OR namespace = ?2)",
-            )
+            .prepare_cached(LIVE_IDS_SQL)
             .map_err(|e| Error::db("prepare live_ids_in_namespace", e))?;
         let found = stmt
             .query_map(params![json, namespace], |row| row.get::<_, String>(0))
@@ -1338,6 +1471,25 @@ mod content_type_tests {
         let all = store.load_all(None).unwrap();
         assert_eq!(all.len(), 1, "load_all should exclude NULL embeddings");
         assert_eq!(all[0].id, "valid-1");
+    }
+
+    /// Runs twice per `remember`, so it must not read every live memory.
+    #[test]
+    fn checking_a_few_ids_goes_through_the_primary_key() {
+        let store = crate::memory::store::Store::open(":memory:").unwrap();
+        let plan: Vec<String> = store
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {LIVE_IDS_SQL}"))
+            .unwrap()
+            .query_map(params!["[]", "default"], |r| r.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|p| p.contains("memories") && p.contains("(id=?)")),
+            "{plan:?}"
+        );
     }
 
     /// #1435: an id prefix is data, never a LIKE pattern.

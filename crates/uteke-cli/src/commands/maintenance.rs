@@ -14,15 +14,28 @@ pub(crate) fn run_doctor(cli: &Cli, uteke: &Uteke) -> Result<(), String> {
     let hooks = crate::connect::home_dir()
         .map(|h| crate::connect::hook_status(&h))
         .unwrap_or_default();
+    // What this CLI talks to (#804 fase 2): the configured cloud endpoint, or
+    // local-only. Probed, so a configured-but-down endpoint is visible here.
+    let target = super::cloud::target_notice(cli.store.as_deref());
     if cli.json {
         let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        value["target"] = serde_json::Value::String(target);
         if !hooks.is_empty() {
             value["agent_hooks"] = serde_json::to_value(&hooks).map_err(|e| e.to_string())?;
         }
         output::print_json(&value);
     } else {
+        println!("{target}");
         output::print_doctor_human(&report);
         crate::connect::print_hook_status(&hooks);
+        if hooks.is_empty() {
+            // With the MCP tools alone the model decides whether to call memory, and
+            // often does not. The hooks recall at session start without that choice.
+            println!(
+                "\nTip: no agent hooks are installed. `uteke connect claude|codex|cursor` recalls the \
+                 project's memories at session start, so memory does not depend on the model choosing to call it."
+            );
+        }
     }
     Ok(())
 }
@@ -79,7 +92,13 @@ pub(crate) fn run_repair(
     // "still differs" warning reflect the final state, not the intermediate
     // rebuild that legitimately excludes NULL/empty-embedding rows (#1149).
     let reembed_report = if let Some(options) = reembed {
-        tracing::info!("Running repair --reembed (regenerating missing embeddings)");
+        if options.force {
+            tracing::info!(
+                "Running repair --reembed --force (re-embedding ALL memories and chunks)"
+            );
+        } else {
+            tracing::info!("Running repair --reembed (regenerating missing embeddings)");
+        }
         match uteke.reembed_missing_with(options) {
             Ok(r) => {
                 // Refresh the vector count to include newly appended vectors.
@@ -504,7 +523,7 @@ pub(crate) fn run_import(
             );
         }
         if result.redacted > 0 {
-            println!("  \u{26a0} Secrets masked in {} memories", result.redacted);
+            println!("  \u{26a0} Secrets masked in {} entries", result.redacted);
         }
         if result.rejected_secret > 0 {
             println!(
@@ -989,9 +1008,15 @@ fn import_single_document(
         return Ok(0);
     }
 
-    let _doc_id = uteke
-        .doc_upsert_with_parent(slug, title, &content, tags, ns, None)
+    let written = uteke
+        .doc_upsert_detailed(slug, title, &content, tags, ns, None)
         .map_err(|e| format!("Document upsert failed: {e}"))?;
+    if let Some(summary) = written.redaction_summary() {
+        eprintln!(
+            "warning: {}: secrets masked in the stored text: {summary}",
+            path.display()
+        );
+    }
 
     // Count approximate chunks (content / ~1500 chars per chunk)
     let chunk_count = (content.len() / 1500).max(1);

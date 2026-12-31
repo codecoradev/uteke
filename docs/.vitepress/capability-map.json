@@ -1,0 +1,31 @@
+{
+  "_comment": "WP4 capability map (uteke#1845): page slug -> availability badge. Ground truth: routed() in crates/uteke-cli/src/commands/cloud.rs + the cloud-mode disclosure box (#1841). The lint validates every frontmatter badge against this map; the enum is closed: Self-host | Cloud | Self-host+Cloud. When the CLI gains a badge-capability test (skill_coverage pattern), this file becomes the pinned fixture both sides read.",
+  "pages": {
+    "getting-started": "Self-host+Cloud",
+    "install": "Self-host",
+    "cli-reference": "Self-host+Cloud",
+    "configuration": "Self-host",
+    "mcp": "Self-host+Cloud",
+    "skills": "Self-host+Cloud",
+    "docker": "Self-host",
+    "architecture": "Self-host",
+    "viewer": "Self-host",
+    "rooms": "Self-host+Cloud",
+    "organizing-memories": "Self-host+Cloud",
+    "time-travel": "Self-host",
+    "smart-decay": "Self-host",
+    "memory-lifecycle": "Self-host",
+    "relationship-graph": "Self-host",
+    "extensions": "Self-host",
+    "isolation-suite": "Self-host",
+    "tls": "Self-host",
+    "benchmarks": "Self-host",
+    "benchmark-positioning": "Self-host",
+    "mutation-testing": "Self-host",
+    "comparison": "Self-host",
+    "roadmap": "Self-host"
+  },
+  "cloud_section_pending": {
+    "_comment": "Filled when the agents/connect pages migrate (WP4 step 1): cloud/agents -> Cloud, cloud/connect -> Cloud. Both must carry the inherited disclosure box + a paid-service line linking pricing/trial (uteke-cloud#388 window)."
+  }
+}

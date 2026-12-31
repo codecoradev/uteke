@@ -439,7 +439,7 @@ fn skill_files_do_not_leak_through_the_document_routes() {
 }
 
 #[test]
-fn the_routes_are_lab_rows_that_do_not_write() {
+fn the_routes_are_core_rows_that_do_not_write() {
     for (path, request) in [
         ("/skill/search", "SkillSearchRequest"),
         ("/skill/list", "SkillListRequest"),
@@ -447,7 +447,7 @@ fn the_routes_are_lab_rows_that_do_not_write() {
         ("/skill/similar", "SkillSimilarRequest"),
     ] {
         let row = crate::api_registry::find("POST", path).expect("registered");
-        assert_eq!(row.tier, crate::api_registry::Tier::Lab, "{path}");
+        assert_eq!(row.tier, crate::api_registry::Tier::Core, "{path}");
         assert!(!row.writes, "{path}");
         assert_eq!(row.request_type, Some(request), "{path}");
         assert_eq!(row.issues, &["1731"], "{path}");
@@ -552,7 +552,7 @@ fn embedding_routes_answer_429_when_every_slot_is_taken() {
             "/skill/search",
             json!({"query": "deploy", "mode": "semantic"}),
         ),
-        // LAB, so gated too (#1753); `fts` never embeds.
+        // Documents are LAB and gated too (#1753); `fts` never embeds.
         ("/doc/search", json!({"query": "deploy"})),
         ("/doc/search", json!({"query": "deploy", "mode": "hybrid"})),
     ] {
@@ -689,24 +689,28 @@ fn every_route_that_embeds_a_client_string_holds_a_slot_while_it_embeds() {
     }
 }
 
-/// The classification behind which routes may be gated: the gate belongs on
-/// LAB rows only; the memory recall routes are CORE and keep their contract.
+/// The classification behind which routes may be gated: the gate may sit on
+/// LAB rows and on the skill read routes, which were gated before they became
+/// CORE (contract Amendment 5), so their 429 is part of their contract. The
+/// older memory recall routes are CORE and keep their contract: no new 429.
 #[test]
-fn the_gated_routes_are_lab_and_the_memory_recall_routes_are_core() {
+fn the_gated_routes_are_lab_or_core_skill_reads_and_the_memory_recall_routes_are_core() {
     use crate::api_registry::{Tier, find};
-    for path in [
-        "/doc/search",
-        "/doc/similar",
-        "/skill/search",
-        "/skill/similar",
-    ] {
+    for path in ["/doc/search", "/doc/similar"] {
         assert_eq!(
             find("POST", path).expect("registered").tier,
             Tier::Lab,
             "{path}"
         );
     }
-    for path in ["/recall", "/search", "/room/recall", "/remember"] {
+    for path in [
+        "/skill/search",
+        "/skill/similar",
+        "/recall",
+        "/search",
+        "/room/recall",
+        "/remember",
+    ] {
         assert_eq!(
             find("POST", path).expect("registered").tier,
             Tier::Core,

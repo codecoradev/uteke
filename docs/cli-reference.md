@@ -19,7 +19,7 @@ Config file path is auto-resolved (`~/.codecora/uteke/uteke.toml` + `.uteke/utek
 
 ## uteke onboard
 
-Interactive onboarding wizard — guides new users from zero to productive. Detects install, picks agent, configures extraction mode, toggles features, writes config, installs agent integration, runs a memory test, and introduces Rooms.
+Interactive onboarding wizard: guides new users from zero to productive. Detects install, picks agent, configures extraction mode, toggles features, writes config, installs agent integration, runs a memory test, and introduces Rooms.
 
 ```bash
 # Interactive (recommended for first-time users)
@@ -40,14 +40,14 @@ uteke onboard --yes --agent claude --namespace work
 
 The wizard steps:
 
-1. **Install detection** — checks if `uteke` is on PATH and if a store exists
-2. **Agent selection** — Hermes, Claude, Cursor, Pi, or OpenCode
-3. **Integration mode** — manual tool vs memory-provider (auto recall + extraction)
-4. **Namespace** — for multi-agent isolation
-5. **Feature toggles** — toggle ON/OFF for: Aging, Auto-maintenance, Graph rerank, Salience boost, Recency boost, Server mode
-6. **Config write** — generates `~/.codecora/uteke/uteke.toml`
-7. **Agent init** — runs `uteke init` with your selections
-8. **Feature showcase** — prints all commands grouped by category
+1. **Install detection**: checks if `uteke` is on PATH and if a store exists
+2. **Agent selection**: Hermes, Claude, Cursor, Pi, or OpenCode
+3. **Integration mode**: manual tool vs memory-provider (auto recall + extraction)
+4. **Namespace**: for multi-agent isolation
+5. **Feature toggles**: toggle ON/OFF for: Aging, Auto-maintenance, Graph rerank, Salience boost, Recency boost, Server mode
+6. **Config write**: generates `~/.codecora/uteke/uteke.toml`
+7. **Agent init**: runs `uteke init` with your selections
+8. **Feature showcase**: prints all commands grouped by category
 
 ## uteke upgrade
 
@@ -108,7 +108,7 @@ uteke remember "User prefers dark mode" --tags pref --namespace my-agent
 
 ## uteke recall
 
-Unified search combining vector similarity with FTS5 full-text search, ranked by Reciprocal Rank Fusion (RRF). Default strategy since v0.16.0: **fusion** — a weighted RRF of the vector and hybrid rankings. Searches **both memories and documents** by default (unified mode). Hot memories (accessed within 7 days) get a score boost.
+Unified search combining vector similarity with FTS5 full-text search, ranked by Reciprocal Rank Fusion (RRF). Default strategy since v0.16.0: **fusion**: a weighted RRF of the vector and hybrid rankings. Searches **both memories and documents** by default (unified mode). Hot memories (accessed within 7 days) get a score boost.
 
 ```bash
 uteke recall "What framework does the API use?"
@@ -182,6 +182,19 @@ uteke list --at 2026-06-01T12:00:00Z   # Time-travel: list at point in time
 | `--history` | Deprecated, no effect: `--at` always includes memories deprecated after it. Needs `--at` |
 | `--json` | Output as JSON |
 
+## uteke context
+
+Print a compact project-memory summary for a namespace: total memory count, hot/warm/cold tier breakdown, the 5 most recent memories, memory-type counts and the top tags. Useful as an orientation blurb in an agent's system prompt, or for a quick look before starting work in a project.
+
+```bash
+uteke context
+uteke context --namespace my-agent
+```
+
+| Flag | Description |
+|------|-------------|
+| `--namespace <ns>` | Summarize this namespace instead of the resolved default |
+
 ## uteke forget
 
 Delete memories by ID, tag, tier, or all. Supports bulk operations.
@@ -212,11 +225,22 @@ uteke forget --tag stale --dry-run
 | `--dry-run` | Preview what would be deleted |
 | `--reason <text>` | Why the memory is forgotten (with an ID). `wrong` or `wrong: <note>` also rejects the value, see below |
 
+### What a forget keeps out
+
+After `forget <id>` or `forget --tag`, `uteke capture` does not store the same text
+again when the conversation it came from passes by once more (#1911). The fact is
+counted in `facts_refused`. A paraphrase is not caught, and it applies to the
+namespace the memory was in. `forget --all` and `--cold` do not do this.
+
+Writing the text again on purpose (`remember`, `update`, an import) or restoring the
+memory (`uteke lifecycle promote`) lifts it. For this uteke keeps a hash of the text, also
+after a hard delete or `prune`: whoever has the text can check that it was forgotten,
+nobody can read it back. `export --full` carries it.
+
 ### Rejecting a wrong value (`--reason wrong`)
 
-Forgetting a memory does not stop the same text from being written again, by an
-agent, an import or a later extraction. When a memory is forgotten because it is
-**wrong**, say so:
+Forgetting a memory does not stop an agent or an import from writing the same text
+again. When a memory is forgotten because it is **wrong**, say so:
 
 ```bash
 uteke forget <id> --reason "wrong: the port is 8767" --confirm
@@ -269,7 +293,7 @@ uteke extract-queue run --budget 5  # extract up to 5 sessions now
   API key alone does not (it may be there for `import --extract`). `run`, `uteke connect`
   (when capture is on) and the `uteke-serve` schedule print or log one line saying which
   extractor receives the turns (offline, or the endpoint host, never the key). Facts are stored like any other write (duplicate
-  check, rejected-value tombstones), tagged `capture`, with the source
+  check, rejected-value tombstones, texts you forgot), tagged `capture`, with the source
   `capture:<session>:<batch>`. An extractor error (rate limit, provider down)
   stops the run and the session is retried next time; after `max_attempts` it is
   marked failed. A session left mid-run by a crash is requeued after the lease.
@@ -335,7 +359,7 @@ uteke tombstone list                 # hash prefix, date, reason and the start o
 uteke tombstone remove <hash|id>     # allow the value again (8+ hash characters or the memory id)
 ```
 
-`uteke promote <id>` (restoring the forgotten memory) also removes its tombstone.
+`uteke lifecycle promote <memory-id>` (restoring a deprecated memory) also removes that memory's tombstone.
 
 ## uteke consolidate
 
@@ -401,7 +425,7 @@ See [Configuration → Memory Lifecycle](/configuration#memory-lifecycle) for li
 
 ## uteke provenance
 
-Show the full provenance report for a memory (#1172) — who wrote it, from
+Show the full provenance report for a memory (#1172): who wrote it, from
 what source, its trust tier, whether the content still matches the hash
 recorded at write time, and the complete event chain with actor +
 evidence.
@@ -415,7 +439,7 @@ uteke provenance <memory-id> --json
 ```
 
 Hash verdicts: `✓ matches` (content unchanged since write), `✗ MISMATCH`
-(content modified after write — investigate), `—` (memory predates
+(content modified after write; investigate), `—` (memory predates
 schema v18; hash will be recorded on next content update).
 
 ## uteke supersede
@@ -430,7 +454,7 @@ uteke supersede <old-memory-id> <new-memory-id> --reason "decision pivot"
 
 ## uteke contradictions
 
-Inspect the contradiction resolution ledger (#1172) — memories that were
+Inspect the contradiction resolution ledger (#1172): memories that were
 superseded by conflict resolution and are not restored.
 
 ```bash
@@ -449,7 +473,7 @@ uteke contradictions undo <memory-id>
 
 ## uteke namespace
 
-Manage namespaces — list, inspect, switch defaults, and manage members (#1181).
+Manage namespaces: list, inspect, switch defaults, and manage members (#1181).
 
 ```bash
 # List all namespaces with counts
@@ -472,7 +496,7 @@ uteke namespace delete temp-ns --strategy merge --target archive --confirm
 uteke namespace delete ghost-ns --strategy deprecate --confirm
 ```
 
-Delete strategies: `refuse` (default — refuses while any memory references the
+Delete strategies: `refuse` (default: refuses while any memory references the
 name), `merge` (move all memories to `--target`, the name vanishes), or
 `deprecate` (soft-delete — restorable via `uteke lifecycle`/promote, never
 hard-deleted). `--confirm` is required for `delete`.
@@ -532,7 +556,7 @@ uteke tags rename old-tag new-tag
 uteke tags delete unused-tag
 ```
 
-## uteke recall — Advanced Flags
+## uteke recall: Advanced Flags
 
 Additional flags not shown in the basic example above:
 
@@ -575,7 +599,7 @@ uteke recall "architecture" --strategy graph
 UTEKE_GRAPH_AUTHORITY_WEIGHT=0.3 uteke recall "architecture" --strategy graph
 ```
 
-Cold start (no edges yet): `graph` behaves identically to `hybrid` — the
+Cold start (no edges yet): `graph` behaves identically to `hybrid`: the
 boost is zero when there are no signals.
 
 ### AI-context output
@@ -587,7 +611,7 @@ uteke recall "api design" --context
 | Flag | Description |
 |------|-------------|
 | `--min <score>` | Minimum score (default 0.0 since 0.17.x, #1223: fusion scores are rank-based, not cosine). `--min-score` is accepted as an alias (#1593) |
-| `--strict` | Confident matches only: keep a hit when its `similarity` (the vector-leg cosine) reaches `min_score_strict` (default 0.5). Hits found by full-text search only have no similarity and are dropped. `score` and `--min` are unchanged, and `--strict` works under every strategy (#1650). See [the floor benchmark](../benchmarks/internal/STRICT_FLOOR.md) |
+| `--strict` | Confident matches only: keep a hit when its `similarity` (the vector-leg cosine) reaches `min_score_strict` (default 0.5). Hits found by full-text search only have no similarity and are dropped; when nothing is left the human output says so. `score` and `--min` are unchanged, and `--strict` works under every strategy (#1650). See [the floor benchmark](../benchmarks/internal/STRICT_FLOOR.md) |
 | `--at <timestamp>` | Query memories at point in time (RFC3339), including those deprecated after it (#1598) |
 | `--history` | Deprecated, no effect: `--at` always includes memories deprecated after it. Needs `--at` |
 | `--related` | Follow relationship edges |
@@ -612,13 +636,14 @@ queries or stores.
 | `vector` | The vector similarity of the query and the memory | up to about `1.0` |
 | `fts5` | Normalised keyword rank (rank 1 is `1.0`) | up to `1.0` |
 
-Boosts are **added** on top and are not capped, so a final score can exceed
-`1.0` (for example `1.1169` for a hybrid result):
+Boosts come on top, so a final score can exceed `1.0`. Salience and recency
+raise a score by a share of itself: with the default weight of `0.1` each adds
+at most 10%, whatever the strategy.
 
-- `salience_boost` = salience score x salience weight. The salience score
-  combines importance, access signal and pinned state.
-- `recency_boost` = recency score x recency weight. A memory created just now
-  has recency score `1.0`; it decays with the memory type's half-life.
+- `salience_boost` = base score x salience score x salience weight. The salience
+  score combines importance, access signal and pinned state.
+- `recency_boost` = base score x recency score x recency weight. A memory created
+  just now has recency score `1.0`; it decays with the memory type's half-life.
 - `jaccard_boost` and `graph_boost` apply only when those signals are enabled.
 
 Both weights are `0.1` by default, in the CLI and in `uteke-serve` alike. The
@@ -627,32 +652,31 @@ configured `[recall]` weights (default `0.15`) are used only when
 them yet (#1355).
 
 The salience score includes an access signal, so scores drift up a little as a
-memory is recalled: in a three-recall test on a fresh store `salience_boost`
-went `0.025`, `0.02676`, `0.02977`. Do not expect the same query to return
-exactly the same scores twice.
+memory is recalled. Do not expect the same query to return exactly the same
+scores twice.
 
-Because fusion's base is so small, the boosts dominate its absolute value, and
-two memories at neighbouring ranks have final scores that differ only in the
-third or fourth decimal. Rounded to three decimals they can look identical even
-though the order is decided. Use `--explain` for the exact breakdown; this is
-the output for the top result of a default (fusion) recall:
+Because fusion's base is so small, two memories at neighbouring ranks have final
+scores that differ only in the third or fourth decimal. Rounded to three decimals
+they can look identical even though the order is decided. Use `--explain` for the
+exact breakdown; an example for the top result of a default (fusion) recall:
 
 ```json
 {
   "strategy": "fusion",
-  "final_score": 0.16899788,
+  "final_score": 0.04949762,
   "base_score": 0.043997884,
   "vector_similarity": 0.76310307,
   "vector_rank": 1,
   "rrf_score": 0.043997884,
   "fusion_vector_contribution": 0.027868852,
   "fusion_hybrid_contribution": 0.016129032,
-  "salience_boost": 0.025,
-  "recency_boost": 0.1
+  "salience_boost": 0.001099947,
+  "recency_boost": 0.0043997884
 }
 ```
 
-Here `0.16899788 = 0.043997884 (rrf_score) + 0.025 (salience) + 0.1 (recency)`.
+Here `0.04949762 = 0.043997884 (rrf_score) + 0.001099947 (salience, 2.5%) +
+0.0043997884 (recency, 10%)`.
 
 What this means for thresholds: `--min` compares against the final score, so a
 value that makes sense for `vector` (similarity scale) removes everything in
@@ -723,7 +747,7 @@ uteke room consolidate "project-kickoff" --apply --max-calls 20
 
 ### Room consolidation notes (#1088)
 
-- **Dry-run default**: shows memory count, batches, and estimated LLM calls — zero API calls.
+- **Dry-run default**: shows memory count, batches, and estimated LLM calls; zero API calls.
 - **`--apply`** requires LLM config (same `[extraction]` setup as `import --extract`).
 - **`--max-calls`** (default 10) is a hard budget: failed LLM calls count too, batches beyond the cap are skipped.
 - Source memories are **soft-deprecated** (never deleted), each carrying a `consolidated into <id>` reason.
@@ -900,6 +924,23 @@ the file with `defer_embedding` (each call returns in seconds because no row is 
 the request, so a file larger than the body limit can be split into several calls), then run
 `uteke repair --reembed --limit N` on the server until nothing is left.
 
+### After changing the embedding model (`--reembed --force`)
+
+Vectors of two models cannot be compared, even when both have the same number of dimensions.
+The store therefore records which embedder made its vectors, and `uteke doctor` reports an
+error when the configured one is another. Stop `uteke-serve`, then re-embed everything once:
+
+```bash
+uteke repair --reembed --force
+```
+
+This replaces the vector of every memory and document chunk and nothing else, so on a large
+store it takes as long as importing it did. When the new model has another number of dimensions,
+uteke refuses to open the store; set `UTEKE_ALLOW_DIM_MISMATCH=1` for this one command. A run
+with a failed row reports it and does not count as complete: run it again. A store from before
+this check shows a warning in `uteke doctor` until the first complete run; if the model never
+changed, it can stay as it is.
+
 ### LLM fact extraction (`--extract`)
 
 Raw source material (chat transcripts, long notes, exported dumps) is noisy:
@@ -945,11 +986,11 @@ See [configuration](#extraction) for the `[extraction]` config block and
 When the LLM extracts facts, it groups them by topic (scene) and assigns
 a priority score (0.0–1.0) to each. This means:
 
-- **Scene tags** — each fact gets a `scene:<topic>` tag automatically, so you can filter by topic during recall.
-- **Priority** — important decisions get higher `importance` (0.7–0.9), routine facts get lower (0.3–0.5).
-- **Type** — facts are tagged with a semantic type (`decision`, `fact`, `preference`, etc.) when the model provides one.
+- **Scene tags**: each fact gets a `scene:<topic>` tag automatically, so you can filter by topic during recall.
+- **Priority**: important decisions get higher `importance` (0.7–0.9), routine facts get lower (0.3–0.5).
+- **Type**: facts are tagged with a semantic type (`decision`, `fact`, `preference`, etc.) when the model provides one.
 
-Offline extraction (no LLM) is unaffected — it continues to produce flat
+Offline extraction (no LLM) is unaffected: it continues to produce flat
 strings with default importance.
 
 ### Batch import (`--batch-dir`)
@@ -1029,7 +1070,7 @@ uteke graph stats
 
 ## uteke edges
 
-List auto-wired edges for a memory (v0.2.1, #346). Edges are auto-extracted from content on every `remember()` call using pure pattern matching — no LLM.
+List auto-wired edges for a memory (v0.2.1, #346). Edges are auto-extracted from content on every `remember()` call using pure pattern matching; no LLM.
 
 ### Supported patterns
 
@@ -1137,7 +1178,7 @@ With `--json` flag, outputs structured JSON with id, feedback type, delta, and n
 
 ## uteke orphans
 
-Find orphan memories — disconnected nodes with low importance and few accesses (v0.2.1, #351).
+Find orphan memories: disconnected nodes with low importance and few accesses (v0.2.1, #351).
 
 ```bash
 # Find orphans with default thresholds
@@ -1180,6 +1221,14 @@ uteke timeline <memory-id> --json
 | `--limit <n>` | Max events, 0 = all (default: 20) |
 | `--json` | JSON output |
 
+## uteke guide
+
+Print the agent-facing memory-tools guide: the available tools (recall, search, room recall, remember), their contracts, when to recall, and the recommended searches per turn, wrapped in a `<memory-tools-guide>` block. Paste it into a custom agent's instructions file, or run it to see exactly what guidance uteke gives agents. `uteke init` embeds the recall rule from the same guide module into the agent instructions it writes.
+
+```bash
+uteke guide
+```
+
 ## Other Commands
 
 | Command | Description |
@@ -1199,7 +1248,7 @@ uteke timeline <memory-id> --json
 | `uteke verify-checksums --binary <path>` | Verify binary integrity against SHA256 checksums |
 | `uteke repair` | Rebuild index from SQLite |
 | `uteke repair --rebuild` | Rebuild index from SQLite (explicit) |
-| `uteke repair --reembed` | Regenerate missing embeddings for memories without vectors (#906); `--limit N` stops after N rows were embedded and `--pause-ms MS` sleeps between rows (#1608) |
+| `uteke repair --reembed` | Regenerate missing embeddings for memories without vectors (#906); `--limit N` stops after N rows were embedded and `--pause-ms MS` sleeps between rows (#1608); `--force` re-embeds every row after a model change (#1842) |
 | `uteke namespace list` | List all namespaces with memory counts |
 | `uteke namespace stats <name>` | Show stats for a namespace |
 | `uteke namespace switch <name>` | Set default namespace in config |
@@ -1231,7 +1280,7 @@ RUST_LOG=info uteke-serve --port 8767
 
 When `[server] enabled = true` is set in config, the CLI auto-routes commands through the server. Falls back to local store if server is not running.
 
-`uteke recall` builds one request (`uteke_core::RecallRequest`) and runs it through the same entry point (`Uteke::run_recall`) as `POST /recall` and the MCP tool, so a local store and a server give the same answer to the same command. `--strategy`, `--explain`, `--pack`, `--type`, `--at`, `--entity`, `--category`, `--enrich`, `--min`, `--strict` and `--min-trust` travel in the request body; `--context` and `--content-format` only change how the answer is printed. Five flags have no field in `POST /recall` (adding one would change a CORE endpoint): `--salience`, `--recency`, `--related`, `--depth` and `--where`. A command that uses one of them runs against the local store instead of the server.
+`uteke recall` builds one request (`uteke_core::RecallRequest`) and runs it through the same entry point (`Uteke::run_recall`) as `POST /recall` and the MCP tool, so a local store and a server give the same answer to the same command. `--strategy`, `--explain`, `--pack`, `--type`, `--at`, `--entity`, `--category`, `--enrich`, `--min`, `--strict` and `--min-trust` travel in the request body; `--context` and `--content-format` only change how the answer is printed. Five flags have no field in `POST /recall` (adding one would change a CORE endpoint): `--salience`, `--recency`, `--related`, `--depth` and `--where`. A command that uses one of them runs against the local store instead of the server and prints a warning on stderr that names the flags.
 
 ### HTTP Endpoints
 
@@ -1256,7 +1305,7 @@ Protocol version: `2025-06-18` (Streamable HTTP spec).
 
 ## Document Commands (#406, #411, #438, #440)
 
-Wiki/knowledge base engine — hierarchical documents with auto-chunking, tree operations, and hybrid search.
+Wiki/knowledge base engine: hierarchical documents with auto-chunking, tree operations, and hybrid search.
 
 ### `uteke doc create`
 
@@ -1295,7 +1344,7 @@ uteke doc get architecture --json
 
 ### `uteke doc list`
 
-List all documents (global — not namespace-scoped, v0.7.0).
+List all documents (global; not namespace-scoped, v0.7.0).
 
 ```bash
 uteke doc list --limit 20
@@ -1372,7 +1421,7 @@ Every pair of documents at or above the duplicate threshold (default 0.92) is li
 
 ### `uteke doc update`
 
-Partially update a document — only provided fields are changed (#589). Content changes trigger chunk rebuild; metadata-only or title-only updates skip it.
+Partially update a document: only provided fields are changed (#589). Content changes trigger chunk rebuild; metadata-only or title-only updates skip it.
 
 ```bash
 # Update title only (no chunk rebuild)
@@ -1458,7 +1507,7 @@ front-matter included, under a slug taken from the file path. For a lossless
 round trip of documents (slug, title, hierarchy, content) use
 `uteke export --full` and `uteke import --full`.
 
-## Skill Library Commands (#1731, LAB)
+## Skill Library Commands (#1731; search, list, show and similar are CORE)
 
 The personal skill library: index the skills of this machine, find the few that fit a task, spot near-duplicates and record which exact version a human approved. A skill is a directory with a `SKILL.md` (YAML frontmatter with `name` and `description`, then the instructions) and any reference files below it; the directory name is the slug (lower-case letters, digits and single hyphens, at most 64 characters). The shared registry (a pool across users, GitHub ingest, team sharing) stays in Cloud. The tables use the Cloud names (`skills`, `skill_versions`, `skill_usage`, `skill_ledger`), so moving a library there is a copy.
 
@@ -1512,7 +1561,7 @@ uteke skill lint ~/.claude/skills
 uteke skill lint                     # what the last index found, for the library
 ```
 
-Checks `SKILL.md`. Errors (the skill is invalid and cannot be approved): no or unclosed frontmatter, no `name`, a `name` that is not a slug or differs from the directory name, no `description` or one over 1024 characters. Warnings: an empty body, a `compatibility` over 500 characters. With a directory nothing is stored and no store is needed. The exit status is 1 when a skill is invalid or a directory unreadable.
+Checks `SKILL.md`. Errors (the skill is invalid and cannot be approved): no or unclosed frontmatter, no `name`, a `name` that is not a slug or differs from the directory name, no `description` or one over 1024 characters, a list as `name`, `description` or `compatibility`. Warnings: an empty body, a `compatibility` over 500 characters, a nested block that is not read. The frontmatter is a subset of YAML: `key: value` with plain or quoted values, `>` and `|` blocks, and lists of plain items (`- Read`, indented or not), read as one value joined with `, `. Any other nested block is skipped with a warning; `metadata` is skipped without one. With a directory nothing is stored and no store is needed. The exit status is 1 when a skill is invalid or a directory unreadable.
 
 ### `uteke skill approve`
 
@@ -1538,6 +1587,43 @@ The encoding is pinned by test vectors computed with tole's own function (see `s
 ### `uteke skill record`
 
 `uteke skill record <slug> <recalled|loaded|succeeded|failed>` adds one to a counter of the skill's current version (`skill_usage`); counters start again for a new version.
+
+### `uteke skill push` / `uteke skill pull`
+
+Move a skill package between this machine and Uteke Cloud. Both talk to the remote named by `UTEKE_BASE_URL` (the API base, `https://uteke.app/api/v2` for Uteke Cloud) with the key in `UTEKE_CLOUD_TOKEN`, as [cloud mode](configuration.md#cloud-mode-1791) does; neither opens the local store, and `--store` makes no difference. They need `UTEKE_BASE_URL` and the token, and fail with a message when either is missing.
+
+```bash
+export UTEKE_BASE_URL=https://uteke.app/api/v2 UTEKE_CLOUD_TOKEN=<key>
+
+uteke skill push ~/.claude/skills            # every skill under the directory, as drafts
+uteke skill push ./deploy-check --dry-run    # check and report, upload nothing
+uteke skill pull deploy-check --dir ~/.claude/skills
+```
+
+**push** reads each skill package, checks its `SKILL.md` with the rules of `skill lint`, and uploads it. Cloud answers with the package hash it computed; it has to equal the hash computed here (the same `sha256:` package hash `skill index` shows), otherwise the command fails and says so. A push always creates a **draft** version: an admin approves it in Cloud, and agents keep using the approved version until then. A package Cloud already holds (as the version in force or as a draft waiting for review) is reported `unchanged` and not uploaded again. Cloud stores text files only, so a package with a binary file is refused with the file's path. A skill that fails the lint, or a directory that cannot be read, does not stop the others: the command reports each and exits with an error when any failed.
+
+**pull** downloads the files of the **approved** version of one skill, checks that their package hash equals the approved hash Cloud reports, and only then writes `<dir>/<slug>` (default: the current directory). A hash that does not match, a skill without an approved version, or a path in the manifest that would leave the directory writes nothing. An existing `<dir>/<slug>` is replaced only with `--force`, and only when it holds a `SKILL.md`; the replaced version is kept for `skill rollback`. A directory that already holds the approved files (a zip unpacked by hand, for example) is recorded and left as it is. The files are staged next to the target and moved into place, so a failure leaves no half-written skill.
+
+### `uteke skill outdated` / `uteke skill update` / `uteke skill rollback`
+
+`skill pull` records what it installed in `<dir>/.uteke-skills.json`: the package hash and version of each skill. These commands work on that list, so they only touch skills that `skill pull` installed. The first two talk to Uteke Cloud like `skill pull`; `rollback` works offline.
+
+```bash
+uteke skill outdated --dir ~/.claude/skills            # what is behind, changes nothing
+uteke skill update --all --dir ~/.claude/skills        # install every newer approved version
+uteke skill update deploy-check --dry-run --dir ~/.claude/skills
+uteke skill rollback deploy-check --dir ~/.claude/skills
+```
+
+**outdated** shows each skill as `current`, `outdated` (with the old and the new version), `replaced` (another skill took its place in Cloud, with its name) or `missing` (no approved version), and marks the ones whose files were edited here or are not on disk. With `--json` it prints the same as data. It exits with 0 whether or not there are updates.
+
+**update** takes slugs or `--all`. Each outdated skill is downloaded, checked against the approved hash and moved into place as `skill pull` does. A skill that was edited here is refused unless `--force` is given; the others are still updated, and the command exits with an error when any was refused or failed. A replaced skill is reported and not switched, because the new one has another name.
+
+**rollback** swaps the installed files with the version that the last `skill update` or `skill pull --force` replaced, your own edits included. One earlier version is kept per skill, in `<dir>/.uteke-previous`, which carries its own `.gitignore` and which `skill index` and `skill push` skip. Running `rollback` again swaps back.
+
+`outdated` and `update` need a Cloud that serves `POST /skill/updates`; an older one answers 404 and the commands say so.
+
+`POST /skill/upload`, `POST /skill/file` and `POST /skill/updates`, which these commands use, are served by Uteke Cloud only (LAB); the read routes `skill search`, `list`, `show` and `similar` are the CORE part of the library.
 
 ## Graph API (#408, #542)
 

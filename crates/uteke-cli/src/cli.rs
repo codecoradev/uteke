@@ -389,6 +389,12 @@ pub enum Commands {
         /// the CPU to other work (#1608).
         #[arg(long, requires = "reembed", default_value_t = 0)]
         pause_ms: u64,
+
+        /// With --reembed: replace the vector of every memory and document
+        /// chunk, not just the missing ones (#1842). Use it after changing the
+        /// embedding model (see `uteke doctor`). Stop uteke-serve first.
+        #[arg(long, requires = "reembed", conflicts_with = "limit")]
+        force: bool,
     },
     /// Export all memories to JSONL file (no embeddings — portable)
     Export {
@@ -516,6 +522,19 @@ pub enum Commands {
         /// resolving `uteke` through PATH (re-run after the binary moves)
         #[arg(long)]
         absolute_path: bool,
+        /// Wire the hook commands to a remote endpoint (#1822): the hooks' uteke
+        /// calls then carry the cloud-mode environment (#1791). The value is
+        /// the API base, e.g. --cloud https://uteke.app/api/v2 for Uteke Cloud.
+        /// Needs a token: --cloud-token-file, or
+        /// UTEKE_CLOUD_TOKEN in this shell. Hook agents only (claude, codex,
+        /// cursor).
+        #[arg(long)]
+        cloud: Option<String>,
+        /// The file the cloud token lives in. The hook commands re-read it on
+        /// every run, so the token never lands in the agent config and can be
+        /// rotated without re-connecting.
+        #[arg(long)]
+        cloud_token_file: Option<String>,
     },
     /// Remove the hooks `uteke connect` installed, leaving everything else
     Disconnect {
@@ -831,6 +850,83 @@ pub enum SkillCommands {
         slug: String,
         /// recalled, loaded, succeeded or failed
         event: String,
+    },
+    /// Upload the skills under a directory to Uteke Cloud as draft versions
+    ///
+    /// Reads every skill directory under <dir> (or <dir> itself), checks its
+    /// SKILL.md with the local rules, and uploads the package. Cloud answers
+    /// with the package hash it computed; it must equal the local one. A
+    /// push always makes a draft: an admin approves it in Cloud. Talks to the
+    /// remote in UTEKE_BASE_URL with the key in UTEKE_CLOUD_TOKEN; the local
+    /// store is not opened. Files must be UTF-8 text.
+    Push {
+        /// Directory with skills, or a single skill directory
+        dir: String,
+        /// Check and report what would be uploaded, upload nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Download the approved version of a skill from Uteke Cloud
+    ///
+    /// Fetches the files of the approved version, checks that their package
+    /// hash equals the approved hash, and only then writes <dir>/<slug>.
+    /// Nothing is written when the hash differs or the skill has no approved
+    /// version. Talks to the remote in UTEKE_BASE_URL with the key in
+    /// UTEKE_CLOUD_TOKEN; the local store is not opened.
+    Pull {
+        /// Skill slug
+        slug: String,
+        /// Directory to put <slug> in (default: the current directory)
+        #[arg(long, default_value = ".")]
+        dir: String,
+        /// Replace <dir>/<slug> when it already holds a skill (the old one is kept for
+        /// `skill rollback`)
+        #[arg(long)]
+        force: bool,
+    },
+    /// Show which pulled skills have a newer approved version
+    ///
+    /// Compares every skill `skill pull` installed in <dir> with Uteke Cloud:
+    /// current, outdated, replaced by another skill, or no longer approved.
+    /// Also says which ones were edited here. Changes nothing. Talks to the
+    /// remote in UTEKE_BASE_URL with the key in UTEKE_CLOUD_TOKEN.
+    Outdated {
+        /// Directory the skills were pulled into (default: the current directory)
+        #[arg(long, default_value = ".")]
+        dir: String,
+    },
+    /// Update pulled skills to their approved version
+    ///
+    /// Downloads and checks each outdated skill as `skill pull` does. A skill
+    /// edited here is refused without --force. The version an update replaces
+    /// is kept for `skill rollback`.
+    Update {
+        /// Skill slugs (or --all)
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        slugs: Vec<String>,
+        /// Every skill pulled into <dir>
+        #[arg(long)]
+        all: bool,
+        /// Directory the skills were pulled into (default: the current directory)
+        #[arg(long, default_value = ".")]
+        dir: String,
+        /// Also replace skills that were edited here
+        #[arg(long)]
+        force: bool,
+        /// Report what would be updated, change nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Go back to the version of a skill that the last update replaced
+    ///
+    /// Swaps the installed files with the ones kept by `skill update` or
+    /// `skill pull --force`; running it again swaps back. Works offline.
+    Rollback {
+        /// Skill slug
+        slug: String,
+        /// Directory the skill was pulled into (default: the current directory)
+        #[arg(long, default_value = ".")]
+        dir: String,
     },
 }
 

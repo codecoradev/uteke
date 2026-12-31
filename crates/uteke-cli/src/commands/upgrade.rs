@@ -313,11 +313,7 @@ pub fn run(yes: bool) -> Result<(), String> {
 /// from its `hook-status` output. Empty when every agent is up to date, none
 /// is connected, or the binary has no `hook-status` (releases before #1641).
 fn hook_hints(binary: &std::path::Path) -> Vec<String> {
-    let Ok(out) = std::process::Command::new(binary)
-        .arg("hook-status")
-        .env("UTEKE_NO_UPDATE_CHECK", "1")
-        .output()
-    else {
+    let Ok(out) = run_fresh_binary(binary, "hook-status") else {
         return Vec::new();
     };
     if !out.status.success() {
@@ -349,19 +345,23 @@ fn hints_from_status(status: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
-/// Run `<binary> --version`, retrying while the kernel reports the freshly
+/// Run `<binary> <arg>`, retrying while the kernel reports the freshly
 /// written file as busy.
 ///
 /// Executing a binary right after writing it can fail with `ETXTBSY`
 /// ("Text file busy", os error 26) when another thread/process forks while
 /// our write descriptor is still open — the child briefly inherits it. The
 /// condition clears as soon as that child execs, so a short retry is enough.
-fn run_version_check(binary: &std::path::Path) -> std::io::Result<std::process::Output> {
+fn run_fresh_binary(binary: &std::path::Path, arg: &str) -> std::io::Result<std::process::Output> {
     const ETXTBSY: i32 = 26;
     const MAX_ATTEMPTS: u32 = 8;
     let mut attempt = 0;
     loop {
-        match std::process::Command::new(binary).arg("--version").output() {
+        match std::process::Command::new(binary)
+            .arg(arg)
+            .env("UTEKE_NO_UPDATE_CHECK", "1")
+            .output()
+        {
             Err(e) if e.raw_os_error() == Some(ETXTBSY) && attempt + 1 < MAX_ATTEMPTS => {
                 attempt += 1;
                 std::thread::sleep(std::time::Duration::from_millis(25 * u64::from(attempt)));
@@ -417,7 +417,7 @@ fn stage_binary(
     fs::copy(&extracted, &temp_new).map_err(|e| format!("Failed to copy new {name}: {e}"))?;
 
     // Verify the new binary runs
-    match run_version_check(&temp_new) {
+    match run_fresh_binary(&temp_new, "--version") {
         Ok(output) if output.status.success() => {
             let new_version = String::from_utf8_lossy(&output.stdout).trim().to_string();
             // Extract version from clap output like "uteke 0.6.7"
@@ -946,6 +946,25 @@ mod tests {
         let old = script("old", "echo 'unrecognized subcommand' >&2; exit 2");
         assert!(hook_hints(&old).is_empty());
         assert!(hook_hints(&dir.path().join("absent")).is_empty());
+    }
+
+    /// Linux refuses to run a file that is still open for writing; a fork in
+    /// another thread can keep it open for a moment after the write.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn hook_hints_wait_for_a_binary_that_is_still_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("busy");
+        let body = r#"echo '[{"agent":"claude","state":"stale"}]'"#;
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let writer = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            drop(writer);
+        });
+        assert_eq!(hook_hints(&path).len(), 1);
+        release.join().unwrap();
     }
 
     #[test]

@@ -170,7 +170,7 @@ impl Uteke {
                 let results = self.compute_recall(
                     RecallStrategy::Vector,
                     query,
-                    limit,
+                    boost_window,
                     tags_filter,
                     namespace,
                     0.0,
@@ -190,7 +190,7 @@ impl Uteke {
                 let results = self.compute_recall(
                     RecallStrategy::Fts5,
                     query,
-                    limit,
+                    boost_window,
                     tags_filter,
                     namespace,
                     0.0,
@@ -215,14 +215,17 @@ impl Uteke {
                     namespace,
                     0.0,
                 )?;
-                let fts_list: Vec<(Memory, f64)> = {
+                // Ranks count before the filter, as in recall_rrf.
+                let fts_list: Vec<(usize, Memory)> = {
                     let fts = match self.store.search_fts5(query, namespace, depth) {
                         Ok(r) if !r.is_empty() => r,
                         Ok(_) => self.store.search_fts5_tokens(query, namespace, depth)?,
                         Err(e) => return Err(e),
                     };
                     fts.into_iter()
-                        .filter(|(memory, _)| {
+                        .enumerate()
+                        .map(|(i, (memory, _))| (i + 1, memory))
+                        .filter(|(_, memory)| {
                             if let Some(ns) = namespace {
                                 if memory.namespace != ns {
                                     return false;
@@ -248,21 +251,19 @@ impl Uteke {
                     .collect();
                 let fts_rank: HashMap<String, usize> = fts_list
                     .iter()
-                    .enumerate()
-                    .map(|(i, (m, _))| (m.id.clone(), i + 1))
+                    .map(|(rank, m)| (m.id.clone(), *rank))
                     .collect();
 
                 // RRF merge — identical math to recall_rrf (k = 60).
                 let max_rrf = 2.0 / (FUSION_RRF_K + 1.0);
-                let mut rrf_scores: HashMap<String, f64> = HashMap::new();
-                for (id, r) in &vec_rank {
-                    *rrf_scores.entry(id.clone()).or_default() += 1.0 / (FUSION_RRF_K + *r as f64);
+                let mut rrf_scores = crate::rank_sum::RankSum::default();
+                for (i, sr) in vec_list.iter().enumerate() {
+                    rrf_scores.add(&sr.memory.id, 1.0 / (FUSION_RRF_K + i as f64 + 1.0));
                 }
-                for (id, r) in &fts_rank {
-                    *rrf_scores.entry(id.clone()).or_default() += 1.0 / (FUSION_RRF_K + *r as f64);
+                for (rank, m) in &fts_list {
+                    rrf_scores.add(&m.id, 1.0 / (FUSION_RRF_K + *rank as f64));
                 }
-                let mut scored: Vec<(String, f64)> = rrf_scores.into_iter().collect();
-                scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                let scored = rrf_scores.into_ranked();
 
                 // Payloads from the channel lists (first occurrence wins,
                 // vector channel first — same order as recall_rrf).
@@ -272,7 +273,7 @@ impl Uteke {
                         .entry(sr.memory.id.clone())
                         .or_insert_with(|| sr.memory.clone());
                 }
-                for (m, _) in &fts_list {
+                for (_, m) in &fts_list {
                     payloads.entry(m.id.clone()).or_insert_with(|| m.clone());
                 }
 
@@ -410,9 +411,14 @@ impl Uteke {
         // Salience/recency boosts — identical math to
         // apply_salience_recency_boosts, with per-axis delta capture.
         let cfg = self.salience_recency_in_force();
+        let mut boosts: HashMap<String, (f32, f32)> = HashMap::new();
         if !cfg.is_noop() {
             let now = chrono::Utc::now();
             for sr in results.iter_mut() {
+                boosts.insert(
+                    sr.memory.id.clone(),
+                    crate::salience_recency::boost_deltas(sr.score, &sr.memory, now, cfg),
+                );
                 sr.score = crate::salience_recency::apply_boosts(sr.score, &sr.memory, now, cfg);
             }
         }
@@ -426,22 +432,11 @@ impl Uteke {
             results.retain(|r| r.score >= min_score);
         }
 
-        // Assemble explained results; boost deltas computed per axis.
-        let now = chrono::Utc::now();
+        // Assemble explained results.
         let mut out = Vec::with_capacity(results.len());
         for sr in results {
             let sig = signals.remove(&sr.memory.id);
-            let (sal, rec) = if cfg.is_noop() {
-                (None, None)
-            } else {
-                (
-                    Some(crate::salience_recency::salience_score(&sr.memory) * cfg.salience_weight),
-                    Some(
-                        crate::salience_recency::recency_score(&sr.memory, now)
-                            * cfg.recency_weight,
-                    ),
-                )
-            };
+            let (sal, rec) = boosts.remove(&sr.memory.id).unzip();
             let explanation = match sig {
                 Some(s) => RecallExplanation {
                     strategy: strategy_name.to_string(),
@@ -715,7 +710,7 @@ mod explain_tests {
         let expected =
             eb.base_score + eb.salience_boost.unwrap_or(0.0) + eb.recency_boost.unwrap_or(0.0);
         assert!(
-            (eb.final_score - expected).abs() < 1e-4,
+            (eb.final_score - expected).abs() < 1e-6,
             "final must equal base + boosts: {} vs {}",
             eb.final_score,
             expected
@@ -724,8 +719,8 @@ mod explain_tests {
         let rec = eb.recency_boost.expect("recency delta");
         assert!(sal > 0.0, "fresh important memory must gain salience");
         assert!(
-            (rec - 0.1).abs() < 0.02,
-            "brand-new memory must gain ~full 0.1 recency: {rec}"
+            (rec - eb.base_score * 0.1).abs() < 1e-5,
+            "brand-new memory must gain the full 10% of its base: {rec}"
         );
 
         drop(uteke);

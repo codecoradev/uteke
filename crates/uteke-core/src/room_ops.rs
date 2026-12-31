@@ -374,11 +374,13 @@ impl crate::Uteke {
         // We embed the query and compute cosine similarity for the missing IDs.
         let found_ids: std::collections::HashSet<&str> =
             results.iter().map(|sr| sr.memory.id.as_str()).collect();
-        let missing_ids: Vec<&str> = id_set
+        let mut missing_ids: Vec<&str> = id_set
             .iter()
             .filter(|id| !found_ids.contains(id.as_str()))
             .map(|s| s.as_str())
             .collect();
+        // Out of a hash set: sorted, so equal scores keep one order.
+        missing_ids.sort_unstable();
 
         if !missing_ids.is_empty() {
             // Batch-fetch all missing room memories in one query (eliminates N+1).
@@ -514,6 +516,18 @@ impl crate::Uteke {
     ) -> Result<usize, Error> {
         self.store
             .move_memory_to_room(memory_id, from_room, to_room)
+    }
+
+    /// Replace every room link of a memory with a single link to `to_room`, all
+    /// or nothing (#1854). It keeps the author, role and date of the memory's
+    /// oldest link. `Ok(false)` when the memory is in no room, or already in
+    /// that room only; `NotFound` when the room does not exist.
+    pub fn move_memory_to_room_exclusive(
+        &self,
+        memory_id: &str,
+        to_room: &str,
+    ) -> Result<bool, Error> {
+        self.store.move_memory_to_room_exclusive(memory_id, to_room)
     }
 
     /// Add an existing memory (full id) to a room without copying it (#1589).
@@ -1353,6 +1367,57 @@ mod tests {
         // Same room.
         let same = uteke.move_memory_to_room(&mid, "s", "s");
         assert!(matches!(same, Err(crate::Error::Validation(_))));
+    }
+
+    /// #1854: every link becomes one, with the oldest link's provenance, or
+    /// nothing changes.
+    #[test]
+    fn exclusive_move_leaves_one_link_or_changes_nothing() {
+        let u = crate::test_support::open_keyword();
+        for room in ["a", "b", "to"] {
+            u.create_room(room, None, "default").unwrap();
+        }
+        let m = u.remember("in two rooms", &[], None, None).unwrap();
+        assert!(!u.move_memory_to_room_exclusive(&m, "to").unwrap());
+        for (room, author, at) in [("b", "bea", "2026-01-02"), ("a", "ann", "2026-01-03")] {
+            u.graph_store()
+                .execute(
+                    "INSERT INTO room_memories (room_id, memory_id, author, role, joined_at) \
+                     VALUES (?1, ?2, ?3, 'lead', ?4)",
+                    rusqlite::params![room, m, author, at],
+                )
+                .unwrap();
+        }
+        let links = || -> Vec<(String, String, String, String)> {
+            let mut stmt = u
+                .graph_store()
+                .prepare(
+                    "SELECT room_id, author, role, joined_at FROM room_memories \
+                     WHERE memory_id = ?1 ORDER BY room_id",
+                )
+                .unwrap();
+            stmt.query_map([&m], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        let before = links();
+        assert_eq!(before.len(), 2);
+        let missing = u.move_memory_to_room_exclusive(&m, "nope").unwrap_err();
+        assert!(matches!(missing, crate::Error::NotFound(_)), "{missing}");
+        assert_eq!(links(), before);
+
+        let one = |room: &str| {
+            let text = |s: &str| s.to_string();
+            vec![(text(room), text("bea"), text("lead"), text("2026-01-02"))]
+        };
+        assert!(u.move_memory_to_room_exclusive(&m, "to").unwrap());
+        assert_eq!(links(), one("to"));
+        assert!(!u.move_memory_to_room_exclusive(&m, "to").unwrap());
+        // A target the memory is already in is not a conflict.
+        u.add_memory_to_room(&m, "a", "ann").unwrap();
+        assert!(u.move_memory_to_room_exclusive(&m, "a").unwrap());
+        assert_eq!(links(), one("a"));
     }
 
     // ── Room ↔ Document junction ──────────────────────────────────

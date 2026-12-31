@@ -6,7 +6,7 @@ title: Installation
 
 ## Quick Install (Recommended)
 
-One-liner install — no Rust required. Installs `uteke`, `uteke-serve`, and `uteke-mcp`:
+One-liner install: no Rust required. Installs `uteke`, `uteke-serve`, and `uteke-mcp`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/codecoradev/uteke/main/install.sh | sh
@@ -31,7 +31,7 @@ brew install codecoradev/tap/uteke
 ```
 
 The formula ships the bundled ONNX Runtime libraries next to the binaries, so
-semantic embeddings work with no extra setup — verify with `uteke doctor`.
+semantic embeddings work with no extra setup; verify with `uteke doctor`.
 
 > There is no macOS Intel prebuilt; Intel Mac users should use the quick-install
 > script or Cargo. While installed via Homebrew, upgrade with
@@ -39,7 +39,7 @@ semantic embeddings work with no extra setup — verify with `uteke doctor`.
 
 ## Install via Cargo
 
-If you have [Rust](https://rustup.rs) 1.85+ installed:
+If you have [Rust](https://rustup.rs) 1.92+ installed:
 
 ```bash
 cargo install --git https://github.com/codecoradev/uteke
@@ -103,7 +103,7 @@ docker pull codecoradev/uteke:latest
 
 ## First Run
 
-On first run, uteke downloads the embedding model (~200MB). No API keys needed — fully offline.
+On first run, uteke downloads the embedding model (~200MB). No API keys needed: fully offline.
 
 ```bash
 uteke doctor   # Verify installation

@@ -1,6 +1,250 @@
 # Changelog
 
-## [Unreleased]
+## [0.25.0] - 2027-01-01
+
+Minor release. Theme: **forgetting and correcting hold better, and the CLI works with Uteke Cloud.** Capture
+no longer stores the exact text of a forgotten memory again, undoing a correction undoes all of it, documents pass the privacy
+filter, and the same recall returns the same order every time. New: cloud mode for the CLI, updates and rollback
+for skills, opt-in recall on every prompt, and a check for a changed embedding model.
+
+**Upgrade notes**
+
+- **Back up the data directory first.** Schema v29 to v31 (three new tables: `memory_document_edges`,
+  `embedding_meta`, `forgotten_values`): a store opened by 0.25.0 is at v31, and a 0.24.2 or older binary refuses it
+  ("database schema version 31 is newer than supported version 28"). To roll back, restore the backup. The
+  migration rewrites no memory.
+- **Documents now follow `[privacy] mode`** (default `redact`), so `doc get` can return other text than was sent, and
+  `strict` refuses a document that holds a secret. Documents already stored are not rewritten: check them for
+  secrets, and rotate what you find (#1880).
+- `uteke doctor` warns that the embedding model of an older store is unknown until the first
+  `uteke repair --reembed --force`, which embeds every memory and document chunk again. Recall works without it.
+- A memory forgotten before this version has no mark, so capture can still store it again.
+- Building from source needs Rust 1.92. The released binaries are not affected.
+- CORE contract: the skill read routes are CORE (Amendment 5), document writes pass the privacy filter (Amendment 6),
+  and restoring a memory undoes the whole deprecation (Amendment 7). No CORE route or answer shape was removed.
+
+### Added
+- **`uteke skill outdated`, `skill update` and `skill rollback`** - `skill pull` now records what it installed in
+  `<dir>/.uteke-skills.json`. `outdated` compares that with the approved versions in Uteke Cloud, `update <slug>` or
+  `update --all` installs the newer ones (checked against the approved hash, like a pull), and `rollback` swaps back to
+  the version the last update replaced, offline. A skill edited here is refused without `--force`, and its files are
+  kept for `rollback` too. `skill pull --force` keeps the version it replaces, and a directory that already holds the
+  approved files is recorded without `--force`. The update check needs a Cloud with `POST /skill/updates`.
+- **`uteke doctor` sees a changed embedding model; `uteke repair --reembed --force` fixes it (#1842)** - the
+  store records which model made its vectors (`embedding_meta` table, schema v30). A model swapped for another
+  of the same size passed the dimension check and quietly made recall worse; `doctor` now reports it as an
+  error. `--reembed --force` replaces the vector of every memory and document chunk and records the model when
+  no row failed. Stores from before this version show a warning in `doctor` until the first such run. `doctor`
+  also estimates how many memories are longer than the ~2048 tokens the model reads. A binary older than this
+  one refuses the upgraded store, so keep a backup before upgrading.
+- **Batched embedding (#1853)** - `Embedder::embed_batch(&[&str])` returns N vectors for N texts in order.
+  The default calls `embed` per text; `OnnxEmbedder` pads texts of similar length into shared ORT runs (at most
+  16 rows and 128 padded tokens per run, right padding with a zero attention mask) and matches single runs
+  to cosine > 0.99999. Measured on 2 cores with 32 texts: 1.20× for ~5-word texts, 1.06× for ~12 words, unchanged from
+  ~40 words. `embed` itself is unchanged.
+- **An embedder handle outside the engine (#1853)** - `Uteke::embedder_handle()` returns a cloneable,
+  `Send + Sync` `EmbedderHandle` with `warmup()` (loads the model) and `embed(&[&str])`, so a host that keeps
+  the engine behind a lock can do both while the lock is free. Engine and handles share one embedder: the
+  model loads once. To re-embed without holding the lock for the whole store, call `reembed_missing_with` with
+  a small `limit` and release the lock between calls. `Embedder` has a new `load()` with a default.
+- **Open options instead of environment variables (#1855)** - `Uteke::open_with(path, OpenOptions)` takes the
+  uteke home (where the model is), the ONNX Runtime library and the vector backend; an empty field falls back
+  to `UTEKE_HOME`, `ORT_LIB_PATH` and `UTEKE_VECTOR_BACKEND`. The runtime library is still loaded once per
+  process, so the first engine that loads a model decides it; a failed
+  load no longer sticks to the process. The configured vector backend now also applies to `:memory:` stores and
+  to the in-memory index used when the index file is locked or corrupt.
+- **Move a memory to exactly one room (#1854)** - `Uteke::move_memory_to_room_exclusive(memory_id, to_room)`
+  replaces all room links of a memory with one, in a single transaction, and keeps the author, role and date
+  of the oldest link. A library function; no HTTP, MCP or CLI surface.
+- **ONNX session options for servers and shared hosts (#1864)** - `OnnxEmbedder::with_options(OnnxOptions)`
+  sets the ORT CPU arena, intra-op spinning and thread count; `OnnxEmbedder::new()` keeps today's settings
+  (arena on, spinning on, all cores). With the arena off, buffers go back to the allocator after each run, so
+  RSS falls back after a long input; with spinning off, idle threads stop busy-waiting (measured on 2 cores:
+  a short text 29.4 to 34.7 ms, CPU at low traffic 39% to 25%). The per-call ready check is now an atomic flag
+  instead of the session lock, so concurrent callers no longer wait one extra inference behind it.
+- **Provenance edges from a memory to its source document (#1846)** - `POST /graph/edge` with
+  `target_kind: "document"` records that a memory came from a document: the target is a document
+  id or slug, `edge_type` defaults to `derived_from`, and an unknown memory or document is a 404.
+  `GET /graph` shows the edge with the document as a node (`entity_type` `document`, node id =
+  document id), `DELETE /graph/edge` with `&target_kind=document` removes it, and deleting the
+  document removes its edges. The MCP tools `uteke_graph_add_edge` and `uteke_graph_remove_edge`
+  take the same `target_kind`, and the structural export round-trips the edges. Schema v29 adds
+  `memory_document_edges`: a binary older than this one refuses the upgraded store, so keep a
+  backup before upgrading. Without `target_kind` the memory-to-memory request and response are
+  unchanged.
+- **The MCP instructions and tool descriptions say when to call memory** - the MCP `initialize`
+  instructions now start with a recall rule (`guide::RECALL_WHEN`, also a bullet of the agent guide):
+  recall at the start of a task and whenever the user refers to something earlier, remember a decision,
+  preference, bug cause or procedure without waiting to be asked. `uteke_recall` and `uteke_remember`
+  descriptions say the same. Before, the instructions only covered how to write and that stored text is data,
+  so a client with the MCP tools alone had no cue to call them. `benchmarks/mcp-recall` measures it with
+  headless Claude Code against the real `uteke-mcp` (first run, one model: implicit-task recall 13 of 18 to
+  18 of 18, unprompted remember 0 of 6 to 6 of 6, no false calls on self-contained prompts either way).
+- **`uteke init claude` puts the rule in `CLAUDE.md`** - it adds the same rule to an existing `CLAUDE.md`
+  (a bare link to `UTEKE.md` is not read into the session) and prints the section when there is none;
+  `uteke doctor` suggests `uteke connect` when no agent hooks are installed.
+- **Opt-in recall on every prompt** - `[hooks] prompt_recall = true` (global `uteke.toml` only; a project file
+  cannot set it) makes the `UserPromptSubmit` hook of Claude Code and Codex recall for the prompt text: strict
+  matches only, at most 5 memories and 1500 characters, each memory once per session, nothing for a prompt
+  under 12 characters or a slash command, given up after 8 seconds. It is for agents that do not call the
+  memory tools on their own; session-start recall only knows the folder name. Off by default because a cold
+  start costs about 3 to 4 seconds per new prompt (0.02 s for a repeated one; a running `uteke-serve` removes
+  the model load). Works without `[capture]`.
+- **Cloud mode (#1791)**: with `UTEKE_BASE_URL` (and `UTEKE_CLOUD_TOKEN`) set, the CLI routes
+  memory, room and document commands to a remote endpoint (the API base, `https://uteke.app/api/v2` for
+  Uteke Cloud, or any server speaking the same CORE wire) instead of the local store. Routed: `remember` (also `--room`),
+  `recall`, `search`, `list`, `get`, `stats`, `forget`, `room` (all subcommands except
+  `consolidate`), and `doc` `create`/`get`/`list`/`children`/`search`/`delete`. Not routed
+  commands refuse with a message instead of silently hitting the local store (#1439 lesson);
+  `--store` keeps a run local; a missing token warns and falls back (or fails under
+  `UTEKE_STRICT=1`); refused requests always fail the command. Verified end-to-end against a
+  live API server.
+- **`uteke skill push` and `uteke skill pull` (contract Amendment 5)**: `push <dir>` lints the skill
+  packages under a directory and uploads them to Uteke Cloud as drafts, failing when Cloud's package
+  hash differs from the local one and skipping a package Cloud already holds; `pull <slug>` downloads
+  the approved version, checks its package hash against `approved_hash` and writes `<dir>/<slug>` only
+  when they match. Both use `UTEKE_BASE_URL` and `UTEKE_CLOUD_TOKEN` and never open the local store.
+
+### Changed
+- **Building from source needs Rust 1.92, and the docs now say so** - They said 1.85, but the ONNX Runtime crate already
+  required 1.92, so cargo refused an older compiler. The released binaries and the `uteke-privacy` crate (still 1.85)
+  are not affected.
+
+- **Each MCP tool is declared in one place (#1755)** - `uteke-mcp` has one table with a row per tool: name, schema,
+  handler, whether a read-only token may use it, whether its result is fenced. The code is split by tool family.
+  The tool list, schemas and results are unchanged, and now pinned by a test.
+- **The skill read routes are CORE (contract Amendment 5)**: `POST /skill/search`, `/skill/list`,
+  `/skill/show` and `/skill/similar` and the MCP tools `uteke_skill_search`, `uteke_skill_list`,
+  `uteke_skill_show` and `uteke_skill_similar` moved from LAB to CORE on the owner's order of
+  2026-12-08 (contract change history, `kontrak-core-cloud`; Uteke Cloud issue #837), so their answer
+  shape stays compatible with Uteke Cloud. Nothing changes in what they return; `docs/core-contract.json`
+  is regenerated. Writing stays out of the contract: `skill index`, `approve` and `record` are not routes.
+- Dependency updates, replacing the dependabot PRs #1869 and #1910: rusqlite 0.44 (bundled SQLite 3.55.0), serde,
+  toml, uuid, chrono, thiserror, tracing, which, tar, yaml-rust2 and rcgen (tests only).
+
+### Fixed
+- **Cloud mode works against Uteke Cloud** - the routed commands were only tested against `uteke-serve`, whose answers
+  differ from Cloud's, so most of them ended in a parse error or a 405 there: `recall`, `search`, `list`, `get`,
+  `stats`, `room list|recall|search|stats`, `doc get|list|delete`, the skill reads, and `remember --room` for a room
+  that did not exist yet. The CLI now reads both shapes. The per-prompt recall hook gets its packed memories and their
+  ids, so it does not repeat a memory in a session. A filter the remote accepts but does not apply (`--tags`,
+  `--type doc`, `--author`) is an error instead of unfiltered hits, and `doc children` is refused on Cloud, which has
+  no parent filter.
+- **Cloud mode no longer drops options without a word** - `remember` lost `--source`, `--source-type`, `--author-type`,
+  `--valid-from`, `--valid-until` and `--detect-contradiction` on every remote; they are sent now, or refused together
+  with `--room`. On Uteke Cloud, `recall --strategy`, `--enrich` and `--explain`, `room recall --min` with a query and
+  `list --at` are refused, a plain `recall` says that documents were not searched, `room recall` without a limit
+  returns up to 100 memories instead of one, and `skill list --status draft` finds the versions waiting for review.
+  Warnings from the remote are printed, and `UTEKE_BASE_URL` works with or without `/api/v2`.
+- **Documents pass the privacy filter (#1880)** - `doc create`, `doc update`, `import` and `import-dir`, `POST /doc/create`
+  and `/doc/update` and the MCP tools masked nothing: a secret in a document was stored and embedded as typed. Now
+  they follow `[privacy] mode` like memories, as Uteke Cloud already did (contract issue uteke-cloud#1001): `redact`
+  masks and flags the document's metadata, `strict` refuses with `secret_detected`. **`doc get` can therefore return
+  other text than was sent.** Documents that are already stored are not rewritten; check them for secrets, and rotate
+  what you find.
+- **A forgotten memory no longer comes back when capture sees its source again (#1911)** - `forget <id>` and
+  `forget --tag` leave a hash of the text and its namespace (`forgotten_values` table, schema v31), and
+  extraction skips a fact that matches, counted in `facts_refused`. `remember`, an import or `lifecycle promote`
+  lifts it, so writing the value on purpose works as before. A paraphrase is not caught, and memories forgotten
+  before this version have no mark.
+- **The same recall returns the same order every time (#1886)** - results with equal scores came out of a hash
+  map in random order, so one question could answer differently on each call, and at the limit even with other
+  results. Unified recall was hit most: its best memory and its best document always tie. Ties now go
+  to the memory before the document, to the vector match before the keyword match, to the lower slug among
+  documents and to the first link among related memories. This covers `hybrid`, `graph`, `fusion` and unified
+  recall, `--explain`, related memories, large rooms and document search.
+- **`--explain` lists what the recall lists** - with a tag filter it ranked the keyword matches after the filter
+  while the recall ranks them before it, and for `vector` and `fts5` it missed a memory that a boost lifts from
+  below the limit.
+
+- **A filtered recall no longer gives up early (#1756)** - the over-fetch loops of a recall now follow one policy
+  (`widen.rs`). Three cases find rows they used to miss: `strict` or `min_trust` together with an entity or category,
+  a small limit in a namespace or tag that few memories have, and a small limit with `at` behind many newer
+  memories. A recall that already filled its limit returns the same.
+- **A list in `SKILL.md` frontmatter is read (#1894)** - `allowed-tools:` followed by `- Read` lines was
+  refused at the column of the key ("frontmatter line is not 'key: value'") and lost without a word when
+  indented. Both forms are now the value of the key, joined with `, `. `uteke skill lint` warns
+  (`nested-block-skipped`) when it skips a nested block other than `metadata`, and refuses a list as `name`,
+  `description` or `compatibility` (`list-not-text`).
+- **Age no longer buries the best match in recall (#1878)** - the salience and recency boosts added up to 0.1
+  each to every score, but a `fusion` score is at most about 0.044, so a memory a few weeks old could rank
+  below unrelated newer ones. Each boost is now a share of the score itself: the default weight of 0.1 adds at
+  most 10%. In a small test store the right answer kept rank 1 at 30 days (was 16 of 16) and rank 3 at
+  90 days (was 16). **Scores change:** default `fusion` scores are now at most about 0.053 (was 0.244), so a
+  `--min` or `[recall] min_score` tuned to the old scale needs a lower value. Paged recall (`cursor` or
+  `metadata`) orders memories and documents by score, so documents now rank higher there.
+- **Undoing a `wrong` supersession lifts its tombstone (#1876)** - `uteke contradictions` undo,
+  `POST /contradictions/undo` and `uteke_contradictions_undo` restored the memory but left its
+  rejected-value tombstone, so writing the same text was still refused. The tombstone is now
+  removed in the same transaction as the restore, as `promote` does.
+- **Restoring a memory keeps its `valid_until` (#1877)** - undoing a supersession or `promote` cleared
+  `valid_until`, so a memory with an end came back valid forever. A deprecation now records the value
+  it overwrites in its timeline event (`valid_until_before`, `valid_until_set`) and the restore puts
+  it back; no schema change. Memories deprecated before this release have no record and are still
+  restored without an end. `promote` now writes an `updated` timeline event (`{"restored": true}`),
+  and deprecating a whole namespace (`--strategy deprecate`, namespace migrate with drop) now writes a
+  `deprecated` event per memory.
+- **Dedup never crosses namespaces (#1879)** - `consolidate`, `dream` and the duplicate list searched an
+  index that holds every namespace, so a run scoped to one could retire the copy that lives in another (and
+  a run over all of them merged across). A pair is now two live memories of the same namespace.
+- **A secret in a retirement reason is masked (#1881)** - the reason given to `forget`, `supersede` and the
+  consolidator was stored as typed on the memory and in its timeline events; it now goes through the privacy
+  filter, as a tombstone's reason already did. New tests read every table after a hard delete.
+- `uteke connect <agent> --cloud` examples and its error message named `https://uteke.app`, which
+  makes every hooked command call `https://uteke.app/<route>` and get a 404. The value is the API
+  base, `https://uteke.app/api/v2` for Uteke Cloud; the help text, the error message and the cloud
+  mode entry above now say so.
+- **The session-start hook no longer shows other projects' memories (#1895)** - in a folder the store
+  knows nothing about, Claude Code, Codex and Cursor got up to 8 unrelated memories under "Memories stored in
+  uteke for <folder>". The hook now keeps a memory only when its text, title, tags or rooms name the
+  project, or its `similarity` reaches the strict floor (`[recall] min_score_strict`).
+- **The `fts5` strategy scores by keyword rank again (#1892)** - it read the column next to the rank,
+  `recall_count`, so the hit recalled most often scored 0 and `--min` dropped it. The best keyword match
+  now scores 1.0 before the boosts. `hybrid` and `fusion` use positions and did not change.
+- **An edited memory keeps its new vector (#1887)** - an update wrote the new vector to the index file only,
+  so `uteke repair`, or any other rebuild of the index, brought back the vector of the old text and recall
+  matched what the memory used to say. The vector is now saved with the text. A memory edited before this
+  version and hit by a rebuild keeps the old vector until its text changes.
+- **Three silent behaviours now say so (#1887)** - (1) `recall` with `--salience`, `--recency`,
+  `--related`, `--depth` or `--where` while a server runs warns on stderr that it reads the local store;
+  (2) vectors written while another process held the vector index file never reached that file: their ids now
+  go to `<index file>.missed`, the next open that gets the file brings them in from SQLite, and the warning at
+  open says so; (3) an empty
+  `recall --strict` says that keyword-only matches have no similarity and were dropped.
+- **Writing no longer slows down with every memory in the store (#1888)** - the duplicate check and the cosine
+  links of each `remember` read every live memory to check a handful of ids. They now go through the primary
+  key: with 10,000 memories a write takes 6.6 ms instead of 25.5 ms, without the time of the embedding model.
+  Deprecating memories by id and `--strategy graph` recall read the whole store too, and are fixed as well.
+
+### Docs
+
+- **Every measured number in the READMEs says where it is proven (#1889)** - a section with a benchmark, time or
+  size carries a `true-at` stamp: the release or commit, and the file that proves it. CI fails without one. The
+  "~3x smaller" of the vecq index had no proof in the repository and is now a test.
+- **What uteke does after a deletion or a correction, tested (#1882)** - `benchmarks/protocol/` runs four tests
+  of the Agent Memory Atlas in CI, with a presence check for every absence, and commits the result: 4 of 29 rows
+  pass. After a plain `forget` the text can still be written again on purpose, and a plain `supersede` does not
+  stop the old value from coming back; `--reason wrong` does, as a memory; a document that holds the text
+  still returns it.
+- **The LongMemEval comparison chart and table are on the 470 answerable questions, with both metrics** -
+  the README (English and Indonesian) chart, drawn by the new `benchmarks/longmemeval/scripts/make_comparison_chart.mjs`,
+  shows any@5 and strict@5 for Uteke (98.3% / 87.9%), MemPalace raw (96.6% / 85.7%) and the BM25
+  component of agentmemory (96.2% / 84.7%), and apart from them the rows that need an LLM or a paid API,
+  which are higher: MemPalace with an LLM rerank (99.4% / 90.0%) and gbrain (100.0% / 96.0%). The 470 basis
+  and the strict metric are what the benchmark's own retrieval scorer uses. The MemPalace counts are our
+  recount of the ranking files it committed (`benchmarks/longmemeval/scripts/recount_strict.py`, checked
+  against Uteke's own receipt and against gbrain-evals' recount); the page
+  `benchmarks/longmemeval/COMPARISON.md` has every count with its source, the caveats (no row is held out,
+  gbrain returns chunks, all rows are self-reported) and the systems left out. The previous chart compared
+  recall_any@5 on 500 questions only.
+
+### Security
+
+- **serde_json bumped past two RUSTSEC advisories (#1828)** - 1.0.154 -> 1.0.157, Cargo.lock only,
+  clearing RUSTSEC-2026-0649 and RUSTSEC-2026-0659. Surfaced by the required Cargo Audit check on
+  develop (2026-12-07); the fix landed the same day.
+- **tiny_http updated to 0.12.2 (#1901)** - clears RUSTSEC-2026-0729 and RUSTSEC-2026-0730, which
+  affected the request parser behind `uteke-serve`.
 
 ## [0.24.2] - 2026-11-26
 

@@ -20,7 +20,7 @@ has none):
 
 | Cursor event | Runs | Does |
 |---|---|---|
-| `sessionStart` | `uteke hook-run session-start --agent cursor` | Returns the project's memories as `{"additional_context": "..."}` (a budgeted recall pack inside a `<uteke-stored-data>` block). |
+| `sessionStart` | `uteke hook-run session-start --agent cursor` | Returns the project's memories as `{"additional_context": "..."}` (a budgeted recall pack inside a `<uteke-stored-data>` block). Only memories that name the project (text, title, tag or room) or are close enough in meaning (`[recall] min_score_strict`) are shown. |
 | `beforeSubmitPrompt` | `uteke hook-run prompt --agent cursor` | Queues the prompt as a `user` turn and always answers `{"continue": true}`. |
 | `afterAgentResponse` | `uteke hook-run stop --agent cursor` | Queues the reply (`text`) as an `assistant` turn. |
 

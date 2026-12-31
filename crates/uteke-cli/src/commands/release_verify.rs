@@ -400,7 +400,8 @@ mod tests {
     use rcgen::string::Ia5String;
     use rcgen::{
         BasicConstraints, CertificateParams, CustomExtension, DistinguishedName, DnType,
-        ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType, date_time_ymd,
+        ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose, PKCS_ECDSA_P256_SHA256,
+        SanType, date_time_ymd,
     };
     use ring::rand::SystemRandom;
     use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair as _};
@@ -520,17 +521,17 @@ mod tests {
     }
 
     fn build(spec: &Spec) -> Pki {
-        let root_key = KeyPair::generate().unwrap();
+        let root_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
         let root_params = ca_params("test-root", false);
         let root = root_params.self_signed(&root_key).unwrap();
         let root_issuer = Issuer::from_params(&root_params, &root_key);
 
-        let inter_key = KeyPair::generate().unwrap();
+        let inter_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
         let inter_params = ca_params("test-intermediate", true);
         let inter = inter_params.signed_by(&inter_key, &root_issuer).unwrap();
         let inter_issuer = Issuer::from_params(&inter_params, &inter_key);
 
-        let leaf_key = KeyPair::generate().unwrap();
+        let leaf_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
         let mut leaf_params = CertificateParams::new(Vec::<String>::new()).unwrap();
         leaf_params.distinguished_name = DistinguishedName::new();
         leaf_params.subject_alt_names = spec

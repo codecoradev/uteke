@@ -7,15 +7,17 @@ members = [
     "crates/uteke-server",
     "crates/uteke-mcp",
     "crates/docgen",
+    "benchmarks/protocol",
 ]
 
 [workspace.package]
-version = "0.24.2"
+version = "0.25.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/codecoradev/uteke"
 description = "Long-term memory for AI agents: one offline Rust binary with hybrid vector and full-text recall"
-rust-version = "1.85"
+# The ort crate (ONNX Runtime) sets this one.
+rust-version = "1.92"
 keywords = ["memory", "ai", "embedding", "vector-search", "semantic"]
 categories = ["command-line-utilities", "science"]
 readme = "README.md"
@@ -23,6 +25,11 @@ homepage = "https://uteke.app"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+
+[workspace.lints.clippy]
+# Also asks to join `if let` blocks into let chains since Rust 1.88; about 40
+# places in uteke-core still nest them.
+collapsible_if = "allow"
 
 [profile.release]
 opt-level = 3

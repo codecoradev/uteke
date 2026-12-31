@@ -71,8 +71,86 @@ impl crate::Uteke {
             });
         }
 
-        // 4. Embedding model
-        let model_dir = match uteke_home() {
+        // 4. Embedding identity — what produced the persisted vectors (#1842).
+        // Compares the store's recorded identity against the embedder of THIS
+        // process: a same-dims model swap cannot be caught by the dimension
+        // guard, so this is the drift detector. Building the embedder is cheap
+        // (the model loads on the first embed) and without it `uteke doctor`,
+        // which embeds nothing, would have nothing to compare with.
+        if let Err(e) = self.ensure_embedder() {
+            tracing::debug!("doctor: no embedder to compare with: {e}");
+        }
+        let stored_identity = self.store.embedding_identity().ok().flatten();
+        let current_identity = self.current_embedder_identity();
+        match (&stored_identity, &current_identity) {
+            (Some(stored), Some(current)) if stored == current => {
+                checks.push(DoctorCheck {
+                    name: "Embedding identity".to_string(),
+                    status: DoctorStatus::Ok,
+                    detail: format!("{stored} — matches the current embedder"),
+                });
+            }
+            (Some(stored), Some(current)) => {
+                checks.push(DoctorCheck {
+                    name: "Embedding identity".to_string(),
+                    status: DoctorStatus::Error,
+                    detail: format!(
+                        "store was embedded with {stored}, the current embedder is {current} — \
+                         vectors are stale or mixed; run `uteke repair --reembed --force`"
+                    ),
+                });
+            }
+            (Some(stored), None) => {
+                checks.push(DoctorCheck {
+                    name: "Embedding identity".to_string(),
+                    status: DoctorStatus::Ok,
+                    detail: format!("{stored} (not compared: the embedder is not available)"),
+                });
+            }
+            (None, _) => {
+                checks.push(DoctorCheck {
+                    name: "Embedding identity".to_string(),
+                    status: DoctorStatus::Warn,
+                    detail: "not recorded yet (store predates fingerprinting) — run \
+                             `uteke repair --reembed --force` to stamp it and enable drift \
+                             detection"
+                        .to_string(),
+                });
+            }
+        }
+
+        // 5. Long entries — content that exceeded the embedder's token context
+        // at embed time was truncated (chars/token ≈ 3.5 for the multilingual
+        // mix, so ~7.2K chars ≈ 2048 tokens). Heuristic estimate, not exact.
+        const CONTEXT_PROBE_CHARS: i64 = 7_168;
+        let long_entries = self
+            .store
+            .count_contents_over(CONTEXT_PROBE_CHARS)
+            .unwrap_or(0);
+        checks.push(DoctorCheck {
+            name: "Long entries (context)".to_string(),
+            status: if long_entries > 0 {
+                DoctorStatus::Warn
+            } else {
+                DoctorStatus::Ok
+            },
+            detail: if long_entries > 0 {
+                format!(
+                    "≈{long_entries} memories exceed the ~2048-token embedding context \
+                     (estimate: >7.2K chars); their vectors cover only the first ~2048 tokens"
+                )
+            } else {
+                "no memories appear to exceed the ~2048-token embedding context (estimate)"
+                    .to_string()
+            },
+        });
+
+        // 6. Embedding model
+        let home = match &self.onnx_paths.home {
+            Some(home) => Ok(home.clone()),
+            None => uteke_home(),
+        };
+        let model_dir = match home {
             Ok(p) => p.join("models").join("embeddinggemma-q4"),
             Err(_) => {
                 checks.push(DoctorCheck {
@@ -138,7 +216,7 @@ impl crate::Uteke {
             index.len()
         };
 
-        let (items, chunk_count) = self.load_index_items()?;
+        let (mut items, chunk_count) = self.load_index_items()?;
         if chunk_count > 0 {
             tracing::info!(
                 chunks = chunk_count,
@@ -151,6 +229,7 @@ impl crate::Uteke {
                 .index
                 .write()
                 .map_err(|_| Error::lock("index write lock during repair (rebuild)"))?;
+            crate::dimension_check::keep_one_width(&mut items, index.dims());
             index.build(&items)?;
             if let Err(e) = index_sync::persist(&mut *index, &SyncPolicy::STANDARD) {
                 tracing::warn!("Failed to save index after repair rebuild: {e}");
@@ -282,6 +361,14 @@ impl crate::Uteke {
     /// continues where the last run stopped; `ReembedReport::remaining` counts
     /// the rows not tried this run.
     pub fn reembed_missing_with(&self, options: ReembedOptions) -> Result<ReembedReport, Error> {
+        if options.force {
+            if options.limit.is_some() {
+                return Err(Error::validation(
+                    "a forced re-embed replaces every vector and cannot stop after a limit",
+                ));
+            }
+            return self.reembed_everything(options.pause);
+        }
         let mut budget = options.limit.unwrap_or(usize::MAX);
         let mut report = self.reembed_missing_memories(&mut budget, options.pause)?;
         let (missing, reembedded, failed, attempted) =
@@ -290,7 +377,143 @@ impl crate::Uteke {
         report.chunks_reembedded = reembedded;
         report.chunks_failed = failed;
         report.remaining += missing - attempted;
+        // Only a complete forced pass records the embedder; this one can only
+        // have added to a mix.
+        if report.reembedded + report.chunks_reembedded > 0 {
+            self.warn_if_identity_differs();
+        }
         Ok(report)
+    }
+
+    /// Replace every vector of the store with one of the current embedder
+    /// (#1842), then rebuild the index. Deprecated memories too: restoring one
+    /// must not bring back a vector of the old model.
+    fn reembed_everything(&self, pause: std::time::Duration) -> Result<ReembedReport, Error> {
+        self.ensure_embedder()?;
+        let memories = self.store.all_memory_texts()?;
+        let chunks = self.store.all_chunks_for_reembed()?;
+        let mut report = ReembedReport {
+            total_scanned: memories.len(),
+            missing_count: memories.len(),
+            reembedded: 0,
+            failed: 0,
+            chunks_missing: chunks.len(),
+            chunks_reembedded: 0,
+            chunks_failed: 0,
+            remaining: 0,
+        };
+        let total = memories.len() + chunks.len();
+        tracing::info!(
+            memories = memories.len(),
+            chunks = chunks.len(),
+            "Re-embedding everything"
+        );
+        let rows = memories
+            .iter()
+            .map(|row| (row, false))
+            .chain(chunks.iter().map(|row| (row, true)));
+        for (i, ((id, content), is_chunk)) in rows.enumerate() {
+            if i > 0 && !pause.is_zero() {
+                std::thread::sleep(pause);
+            }
+            let stored = if is_chunk {
+                self.embed_with_primary(content)
+                    .and_then(|v| self.store.set_chunk_embedding(id, &v))
+            } else {
+                // Only while the text is the one embedded here: an edit made
+                // during this pass brought its own vector.
+                self.embed_with_primary(&crate::memory::crud::embedding_text(content))
+                    .and_then(|v| self.store.set_memory_embedding(id, content, &v))
+            };
+            let (done, failed) = if is_chunk {
+                (&mut report.chunks_reembedded, &mut report.chunks_failed)
+            } else {
+                (&mut report.reembedded, &mut report.failed)
+            };
+            match stored {
+                Ok(_) => *done += 1,
+                Err(e) => {
+                    tracing::warn!(id = %id, error = %e, "Failed to re-embed");
+                    *failed += 1;
+                }
+            }
+            if (i + 1) % 100 == 0 {
+                tracing::info!(done = i + 1, of = total, "Re-embed progress");
+            }
+        }
+
+        // A failed row keeps its old vector, so only a pass without failures
+        // may say that one embedder made them all.
+        let complete = report.failed == 0 && report.chunks_failed == 0;
+        // At the width of the embedder: a failed row of another width stays out
+        // of the index (still found by words) until a later pass replaces it.
+        let dims = self
+            .current_embedder_dims()
+            .ok_or_else(|| Error::embed_msg("No embedder configured"))?;
+        let (mut items, _) = self.load_index_items()?;
+        items.retain(|(_, v)| v.len() == dims);
+        {
+            let mut index = self
+                .index
+                .write()
+                .map_err(|_| Error::lock("index write lock during reembed"))?;
+            index.build_with_dims(dims, &items)?;
+            if let Err(e) = index_sync::persist(&mut *index, &SyncPolicy::STANDARD) {
+                tracing::warn!("Failed to save index after re-embed: {e}");
+            }
+        }
+        self.recall_cache.clear();
+        if complete {
+            self.stamp_embedding_identity();
+        } else {
+            self.warn_if_identity_differs();
+        }
+        Ok(report)
+    }
+
+    fn current_embedder_dims(&self) -> Option<usize> {
+        self.embedder.get().ok().map(|b| b.dims())
+    }
+
+    /// The identity of the currently-initialized embedder, if any (#1842).
+    pub(crate) fn current_embedder_identity(&self) -> Option<String> {
+        self.embedder.get().ok().map(|b| b.model_identity())
+    }
+
+    /// Record the current embedder identity as the producer of this store's
+    /// vectors (#1842). Called after a full `--force` re-embed pass, so the
+    /// stamp always matches every persisted vector.
+    fn stamp_embedding_identity(&self) {
+        let Some(identity) = self.current_embedder_identity() else {
+            tracing::warn!("Cannot record embedding identity: embedder not initialized");
+            return;
+        };
+        match self.store.set_embedding_identity(&identity) {
+            Ok(()) => {
+                tracing::info!(identity = %identity, "Recorded embedding identity for this store")
+            }
+            Err(e) => tracing::warn!(error = %e, "Failed to record embedding identity"),
+        }
+    }
+
+    /// Warn when vectors just written disagree with the store's recorded
+    /// identity — the store now holds vectors from two embedders (#1842).
+    /// A partial (missing-only or limited) re-embed never stamps; only a
+    /// full `--force` pass does.
+    fn warn_if_identity_differs(&self) {
+        let Some(current) = self.current_embedder_identity() else {
+            return;
+        };
+        if let Ok(Some(stored)) = self.store.embedding_identity() {
+            if stored != current {
+                tracing::warn!(
+                    stored = %stored,
+                    current = %current,
+                    "This re-embed mixed two embedders' vectors; \
+                     run `uteke repair --reembed --force` for a consistent store"
+                );
+            }
+        }
     }
 
     /// Re-embed document chunks that have no vector (#1587) and add them to the
@@ -413,7 +636,7 @@ impl crate::Uteke {
                 std::thread::sleep(pause);
             }
             report.remaining -= 1;
-            match self.embed_once(&mem.content) {
+            match self.embed_once(&crate::memory::crud::embedding_text(&mem.content)) {
                 Ok(vec) => {
                     // Update memory in database.
                     let mut updated = (*mem).clone();
@@ -1057,6 +1280,7 @@ mod reembed_loop_tests {
         ReembedOptions {
             limit,
             pause: PAUSE,
+            ..Default::default()
         }
     }
 
@@ -1178,6 +1402,7 @@ mod reembed_loop_tests {
         u.reembed_missing_with(ReembedOptions {
             limit: None,
             pause: Duration::ZERO,
+            ..Default::default()
         })
         .unwrap();
         assert!(started.elapsed() < PAUSE, "no pause configured");
@@ -1196,6 +1421,7 @@ mod reembed_loop_tests {
             .reembed_missing_with(ReembedOptions {
                 limit: None,
                 pause: Duration::ZERO,
+                ..Default::default()
             })
             .unwrap();
         assert_eq!(
@@ -1206,6 +1432,357 @@ mod reembed_loop_tests {
                 report.remaining
             ),
             (2, 0, 2, 0)
+        );
+    }
+
+    // --- embedding identity fingerprint (#1842) ---
+
+    #[test]
+    fn fresh_store_stamps_identity_at_open() {
+        let u = open_with_embedder(Box::new(RecordingEmbedder::new().0));
+        assert_eq!(
+            u.store.embedding_identity().unwrap().as_deref(),
+            Some("recording-test-embedder:64"),
+            "a fresh store records the first embedder's identity"
+        );
+    }
+
+    #[test]
+    fn force_reembed_rewrites_vectors_that_already_exist() {
+        let (emb, seen) = RecordingEmbedder::new();
+        let u = open_with_embedder(Box::new(emb));
+        u.remember("one", &[], None, None).unwrap();
+        u.remember("two", &[], None, None).unwrap();
+        let before = seen.lock().unwrap().len();
+
+        let report = u
+            .reembed_missing_with(ReembedOptions {
+                limit: None,
+                pause: Duration::ZERO,
+                force: true,
+            })
+            .unwrap();
+
+        assert_eq!(report.reembedded, 2, "rows WITH vectors are re-embedded");
+        assert_eq!(report.remaining, 0);
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            before + 2,
+            "both rows were embedded again"
+        );
+    }
+
+    #[test]
+    fn full_force_pass_restamps_identity() {
+        let (emb, _seen) = RecordingEmbedder::new();
+        let u = open_with_embedder(Box::new(emb));
+        u.remember("one", &[], None, None).unwrap();
+        u.remember("two", &[], None, None).unwrap();
+        // Simulate vectors produced by an older embedder.
+        u.store.set_embedding_identity("other-model:64").unwrap();
+
+        let report = u
+            .reembed_missing_with(ReembedOptions {
+                limit: None,
+                pause: Duration::ZERO,
+                force: true,
+            })
+            .unwrap();
+
+        assert_eq!(report.remaining, 0, "full pass: nothing left unattempted");
+        assert_eq!(
+            u.store.embedding_identity().unwrap().as_deref(),
+            Some("recording-test-embedder:64"),
+            "a completed force pass stamps the current embedder"
+        );
+    }
+
+    #[test]
+    fn a_forced_pass_refuses_a_limit() {
+        let u = open_with_embedder(Box::new(RecordingEmbedder::new().0));
+        u.remember("one", &[], None, None).unwrap();
+        u.store.set_embedding_identity("other-model:64").unwrap();
+        let options = ReembedOptions {
+            limit: Some(1),
+            force: true,
+            ..Default::default()
+        };
+        assert!(u.reembed_missing_with(options).is_err());
+        assert_eq!(
+            u.store.embedding_identity().unwrap().as_deref(),
+            Some("other-model:64")
+        );
+    }
+
+    /// Only the vectors change: JSON is embedded as on a write, a deprecated
+    /// row is included but stays out of the index, `updated_at` stays.
+    #[test]
+    fn a_forced_pass_replaces_vectors_and_nothing_else() {
+        let u = crate::test_support::open_keyword();
+        let json = u
+            .remember(r#"{"service":"billing","retries":3}"#, &[], None, None)
+            .unwrap();
+        let retired = u.remember("the old orchid note", &[], None, None).unwrap();
+        u.store.deprecate_with_reason(&retired, "old").unwrap();
+        let before: Vec<_> = [&json, &retired]
+            .iter()
+            .map(|id| u.get_by_id(id).unwrap().unwrap())
+            .collect();
+        for m in &before {
+            u.store
+                .set_memory_embedding(&m.id, &m.content, &[0.5; 64])
+                .unwrap();
+        }
+        // An edit between reading the text and storing its vector wins.
+        assert!(
+            !u.store
+                .set_memory_embedding(&json, "another text", &[0.1; 64])
+                .unwrap()
+        );
+
+        u.reembed_missing_with(ReembedOptions {
+            force: true,
+            ..Default::default()
+        })
+        .unwrap();
+        for m in &before {
+            let now = u.get_by_id(&m.id).unwrap().unwrap();
+            assert_eq!(now.embedding, m.embedding, "{}", m.content);
+            assert_eq!(now.updated_at, m.updated_at);
+        }
+        assert_eq!(u.index.read().unwrap().len(), 1);
+    }
+
+    /// A pass to another width that did not finish leaves two widths. The store
+    /// still opens, repairs, and a second pass completes it.
+    #[test]
+    fn an_unfinished_change_of_width_can_be_run_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("u.db");
+        let u = crate::test_support::open_keyword_at(&db);
+        // The open check looks at the first row only.
+        u.remember("new width", &[], None, None).unwrap();
+        let failed = u.remember("old width", &[], None, None).unwrap();
+        u.store
+            .set_memory_embedding(&failed, "old width", &[0.1; 32])
+            .unwrap();
+        u.shutdown().unwrap();
+        drop(u);
+        for file in std::fs::read_dir(dir.path()).unwrap().flatten() {
+            if !file.file_name().to_string_lossy().starts_with("u.db") {
+                std::fs::remove_file(file.path()).unwrap();
+            }
+        }
+
+        let u = crate::test_support::open_keyword_at(&db);
+        u.repair().unwrap();
+        assert_eq!(u.index.read().unwrap().len(), 1);
+        let report = u
+            .reembed_missing_with(ReembedOptions {
+                force: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!((report.reembedded, report.failed), (2, 0));
+        assert_eq!(u.index.read().unwrap().len(), 2);
+    }
+
+    /// A model that answers with another width than configured must not cost
+    /// the store its good vectors.
+    #[test]
+    fn a_forced_pass_refuses_vectors_of_an_unexpected_width() {
+        struct Misreports(std::sync::atomic::AtomicBool);
+        impl crate::embed::Embedder for Misreports {
+            fn embed(&self, _: &str) -> Result<Vec<f32>, crate::Error> {
+                // The first call (the write) is right, later ones are not.
+                let first = self.0.swap(false, std::sync::atomic::Ordering::SeqCst);
+                Ok(vec![0.1; if first { 64 } else { 96 }])
+            }
+            fn dims(&self) -> usize {
+                64
+            }
+            fn max_seq_len(&self) -> usize {
+                128
+            }
+            fn name(&self) -> &str {
+                "misreports"
+            }
+        }
+        let u = open_with_embedder(Box::new(Misreports(true.into())));
+        let id = u.remember("one", &[], None, None).unwrap();
+        u.store.set_embedding_identity("other-model:64").unwrap();
+        let report = u
+            .reembed_missing_with(ReembedOptions {
+                force: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!((report.reembedded, report.failed), (0, 1));
+        assert_eq!(u.get_by_id(&id).unwrap().unwrap().embedding.len(), 64);
+        assert_eq!(u.index.read().unwrap().len(), 1);
+        assert_eq!(
+            u.store.embedding_identity().unwrap().as_deref(),
+            Some("other-model:64")
+        );
+    }
+
+    /// A store without vectors has nothing stale: it follows the embedder.
+    #[test]
+    fn an_empty_store_takes_the_identity_of_the_current_embedder() {
+        let u = open_with_embedder(Box::new(RecordingEmbedder::new().0));
+        u.store.set_embedding_identity("other-model:64").unwrap();
+        u.reconcile_embedding_identity("recording-test-embedder:64");
+        assert_eq!(
+            u.store.embedding_identity().unwrap().as_deref(),
+            Some("recording-test-embedder:64")
+        );
+    }
+
+    #[test]
+    fn doctor_reports_identity_mismatch_as_error() {
+        let (emb, _seen) = RecordingEmbedder::new();
+        let u = open_with_embedder(Box::new(emb));
+        u.remember("one", &[], None, None).unwrap();
+        u.store.set_embedding_identity("other-model:64").unwrap();
+
+        let report = u.doctor().unwrap();
+        let check = report
+            .checks
+            .iter()
+            .find(|c| c.name == "Embedding identity")
+            .expect("identity check present");
+        assert!(
+            matches!(check.status, crate::DoctorStatus::Error),
+            "mismatch must be an ERROR: {:?}",
+            check.detail
+        );
+        assert!(check.detail.contains("other-model:64"));
+        assert!(check.detail.contains("repair --reembed --force"));
+    }
+
+    /// `uteke doctor` embeds nothing, so it has to build the embedder itself to
+    /// see that the model changed.
+    #[cfg(feature = "onnx")]
+    #[test]
+    fn doctor_compares_before_anything_was_embedded() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("u.db");
+        let other = crate::test_support::open_keyword();
+        let id = other.remember("one", &[], None, None).unwrap();
+        let mut row = other.get_by_id(&id).unwrap().unwrap();
+        row.embedding = vec![0.1; 768];
+        let u = crate::Uteke::open(&db).unwrap();
+        u.store.insert(&row).unwrap();
+        u.store.set_embedding_identity("other-model:768").unwrap();
+        drop(u);
+        let report = crate::Uteke::open(&db).unwrap().doctor().unwrap();
+        let check = report
+            .checks
+            .iter()
+            .find(|c| c.name == "Embedding identity")
+            .unwrap();
+        assert!(
+            matches!(check.status, crate::DoctorStatus::Error),
+            "{}",
+            check.detail
+        );
+    }
+
+    #[test]
+    fn doctor_reports_matching_identity_as_ok() {
+        let (emb, _seen) = RecordingEmbedder::new();
+        let u = open_with_embedder(Box::new(emb));
+        u.remember("one", &[], None, None).unwrap();
+
+        let report = u.doctor().unwrap();
+        let check = report
+            .checks
+            .iter()
+            .find(|c| c.name == "Embedding identity")
+            .expect("identity check present");
+        assert!(matches!(check.status, crate::DoctorStatus::Ok));
+    }
+
+    #[test]
+    fn doctor_flags_long_entries_over_the_context_estimate() {
+        let (emb, _seen) = RecordingEmbedder::new();
+        let u = open_with_embedder(Box::new(emb));
+        u.remember("short", &[], None, None).unwrap();
+        let long_text = "x".repeat(8_000);
+        u.remember(&long_text, &[], None, None).unwrap();
+
+        let report = u.doctor().unwrap();
+        let check = report
+            .checks
+            .iter()
+            .find(|c| c.name == "Long entries (context)")
+            .expect("long-entry check present");
+        assert!(matches!(check.status, crate::DoctorStatus::Warn));
+        assert!(
+            check.detail.contains('1'),
+            "≈1 long entry: {}",
+            check.detail
+        );
+    }
+
+    /// Fails its `fail_on`-th embed call (1-based), succeeds everywhere else —
+    /// so a force pass can be made to fail mid-way with old vectors surviving.
+    struct FailNthEmbedder {
+        fail_on: usize,
+        calls: std::sync::Mutex<usize>,
+    }
+
+    impl crate::embed::Embedder for FailNthEmbedder {
+        fn embed(&self, text: &str) -> Result<Vec<f32>, crate::Error> {
+            let mut calls = self.calls.lock().unwrap();
+            *calls += 1;
+            if *calls == self.fail_on {
+                return Err(crate::Error::embed_msg("injected mid-pass failure"));
+            }
+            // Content-derived so distinct texts get distinct vectors; uniform
+            // vectors would cosine-match 1.0 and trip the 0.92 dedup gate,
+            // collapsing the second remember into the first.
+            let sum: u32 = text.bytes().map(u32::from).sum();
+            Ok((0..64).map(|i| ((i as u32 + sum) % 7) as f32).collect())
+        }
+        fn dims(&self) -> usize {
+            64
+        }
+        fn max_seq_len(&self) -> usize {
+            128
+        }
+        fn name(&self) -> &str {
+            "recording-test-embedder"
+        }
+    }
+
+    #[test]
+    fn force_pass_with_a_failed_row_does_not_stamp() {
+        let u = open_with_embedder(Box::new(FailNthEmbedder {
+            fail_on: 3, // remember, remember, then the FIRST force re-embed fails
+            calls: std::sync::Mutex::new(0),
+        }));
+        u.remember("one", &[], None, None).unwrap();
+        u.remember("two", &[], None, None).unwrap();
+        u.store.set_embedding_identity("other-model:64").unwrap();
+
+        let report = u
+            .reembed_missing_with(ReembedOptions {
+                limit: None,
+                pause: Duration::ZERO,
+                force: true,
+            })
+            .unwrap();
+
+        assert_eq!(
+            (report.reembedded, report.failed, report.remaining),
+            (1, 1, 0),
+            "one vector rewritten, one re-embed failed, all rows attempted"
+        );
+        assert_eq!(
+            u.store.embedding_identity().unwrap().as_deref(),
+            Some("other-model:64"),
+            "a pass with a failed row must NOT stamp (the failed row keeps its old vector)"
         );
     }
 }

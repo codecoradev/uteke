@@ -43,10 +43,42 @@ jobs:
             exit 1
           fi
 
+      - name: Stage deploy tree (theme base is /uteke/docs/)
+        run: |
+          mkdir -p deploy-staging/uteke/docs
+          cp -R docs/.vitepress/dist/. deploy-staging/uteke/docs/
+          {
+            printf '/ /uteke/docs/ 308\n'
+            printf '/api-reference /uteke/docs/api-reference 308\n'
+            printf '/architecture /uteke/docs/architecture 308\n'
+            printf '/benchmark-positioning /uteke/docs/benchmark-positioning 308\n'
+            printf '/benchmarks /uteke/docs/benchmarks 308\n'
+            printf '/cli-reference /uteke/docs/cli-reference 308\n'
+            printf '/comparison /uteke/docs/comparison 308\n'
+            printf '/configuration /uteke/docs/configuration 308\n'
+            printf '/docker /uteke/docs/docker 308\n'
+            printf '/extensions /uteke/docs/extensions 308\n'
+            printf '/getting-started /uteke/docs/getting-started 308\n'
+            printf '/install /uteke/docs/install 308\n'
+            printf '/isolation-suite /uteke/docs/isolation-suite 308\n'
+            printf '/mcp /uteke/docs/mcp 308\n'
+            printf '/memory-lifecycle /uteke/docs/memory-lifecycle 308\n'
+            printf '/multi-agent /uteke/docs/multi-agent 308\n'
+            printf '/mutation-testing /uteke/docs/mutation-testing 308\n'
+            printf '/organizing-memories /uteke/docs/organizing-memories 308\n'
+            printf '/relationship-graph /uteke/docs/relationship-graph 308\n'
+            printf '/roadmap /uteke/docs/roadmap 308\n'
+            printf '/rooms /uteke/docs/rooms 308\n'
+            printf '/smart-decay /uteke/docs/smart-decay 308\n'
+            printf '/time-travel /uteke/docs/time-travel 308\n'
+            printf '/tls /uteke/docs/tls 308\n'
+            printf '/viewer /uteke/docs/viewer 308\n'
+          } > deploy-staging/_redirects
+
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           preCommands: npx wrangler pages project create uteke --production-branch=main || true
-          command: pages deploy docs/.vitepress/dist/ --project-name=uteke --commit-dirty=true 
+          command: pages deploy deploy-staging --project-name=uteke --commit-dirty=true 

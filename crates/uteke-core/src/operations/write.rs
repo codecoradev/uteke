@@ -244,6 +244,7 @@ impl crate::Uteke {
         if !embedding.is_empty() {
             if let Some(existing_id) = self.check_duplicate(&embedding, namespace)? {
                 tracing::info!("Dedup: memory {existing_id} is nearly identical, skipping insert");
+                self.clear_forgotten(content, namespace.unwrap_or(DEFAULT_NAMESPACE));
                 return Ok(RememberOutcome {
                     id: existing_id,
                     embedding_written: true,
@@ -449,6 +450,12 @@ impl crate::Uteke {
         // write lock; if that fails the row stays FTS5-only and the outcome says
         // so (#1273), `uteke repair` can backfill.
         self.store.insert(memory)?;
+
+        // Written on purpose (capture asks before it writes): no longer
+        // forgotten (#1911).
+        if !memory.deprecated {
+            self.clear_forgotten(content, &memory.namespace);
+        }
 
         // Provenance: record the content hash at write time (#1172 Fase 1).
         // Best-effort — audits recompute this to detect post-write tampering.

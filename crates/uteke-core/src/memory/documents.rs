@@ -1300,6 +1300,26 @@ impl super::Store {
         Ok(rows > 0)
     }
 
+    /// Load ALL document chunks (id, content), with or without a vector
+    /// (#1842). The `--force` re-embed walks these to rewrite every chunk
+    /// vector with the current embedder, not just the missing ones.
+    pub fn all_chunks_for_reembed(&self) -> Result<Vec<(String, String)>, Error> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, content FROM document_chunks \
+                 ORDER BY document_id, chunk_index",
+            )
+            .map_err(|e| Error::db("prepare all chunks for reembed", e))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| Error::db("read all chunks for reembed", e))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| Error::db("read all chunks for reembed", e))
+    }
+
     /// Load embeddings for ALL document chunks (id, embedding).
     ///
     /// Used by `repair()` to rebuild the vector index including document

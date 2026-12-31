@@ -157,6 +157,14 @@ fn recall_flags_unsupported_by_server(args: &super::recall::RecallArgs<'_>) -> V
     out
 }
 
+/// What the user is told when recall flags keep a command off the server.
+fn local_recall_warning(flags: &[&str], server_url: &str) -> String {
+    format!(
+        "Warning: the server at {server_url} does not support {}; reading the local store instead.",
+        flags.join(", ")
+    )
+}
+
 /// Decode the server's answer to `POST /recall` into the shape core returns.
 fn recall_output_from_server(
     data: serde_json::Value,
@@ -182,6 +190,23 @@ fn recall_output_from_server(
             min_score: threshold.unwrap_or(0.0) as f32,
         }
     })
+}
+
+/// The recall helpers above for the cloud client (`super::cloud`, #1791). The
+/// remote endpoint serves the same wire (the CORE contract pins it), so the same
+/// flags have no field there either and the answer decodes the same way.
+pub(crate) fn shared_recall_flags_unsupported(
+    args: &super::recall::RecallArgs<'_>,
+) -> Vec<&'static str> {
+    recall_flags_unsupported_by_server(args)
+}
+
+/// See [`shared_recall_flags_unsupported`].
+pub(crate) fn shared_recall_output(
+    data: serde_json::Value,
+    req: &uteke_core::RecallInput,
+) -> Result<uteke_core::recall_exec::RecallOutput, String> {
+    recall_output_from_server(data, req)
 }
 
 /// Route CLI commands through the HTTP server for <50ms latency.
@@ -277,10 +302,9 @@ pub(crate) fn run_via_server(cli: &Cli, server_url: &str) -> Result<(), String> 
             // fall back to the local store instead.
             let unsupported = recall_flags_unsupported_by_server(&args);
             if !unsupported.is_empty() {
-                tracing::info!(
-                    "recall flag(s) {} are not supported via the server; using the local store",
-                    unsupported.join(", ")
-                );
+                // On stderr and not only in the log: the answer comes from
+                // another process than the one the user configured (#1887).
+                eprintln!("{}", local_recall_warning(&unsupported, server_url));
                 return Err("unsupported".to_string());
             }
             args.check_rendering()?;
@@ -547,6 +571,14 @@ mod recall_flag_tests {
         v.extend_from_slice(argv);
         let cmd = crate::cli::Cli::parse_from(v).command;
         recall_flags_unsupported_by_server(&RecallArgs::from_command(&cmd).unwrap())
+    }
+
+    #[test]
+    fn the_local_fallback_names_the_flags_and_the_server() {
+        let w = super::local_recall_warning(&["--salience", "--where"], "http://127.0.0.1:8767");
+        assert!(w.contains("--salience, --where"), "{w}");
+        assert!(w.contains("http://127.0.0.1:8767"), "{w}");
+        assert!(w.contains("local store"), "{w}");
     }
 
     #[test]

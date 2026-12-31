@@ -10,7 +10,7 @@ the computer tell you the truth yourself. Three budgets, pick one:
 | ~1 hour | [Run a real subset locally](#2-run-a-real-subset-locally-50-questions) | ~1-2 h | $0 |
 | ~$10 | [Full 500-question run](#3-full-500-question-run-modal-or-any-linux-box) | ~3 h | ~$5-10 Modal credits |
 
-**What you need:** a machine with `cargo` (Rust 1.85+), Python 3.10+, and ~4 GB free
+**What you need:** a machine with `cargo` (Rust 1.92+), Python 3.10+, and ~4 GB free
 disk. The embedding model (~200 MB) downloads once on first run. Everything else is
 in this repo.
 
@@ -34,6 +34,7 @@ in this repo.
 | File | Run | Headline |
 |---|---|---|
 | [`results/default-500q-v0.24.0.jsonl`](results/default-500q-v0.24.0.jsonl) | v0.24.0 (current release binary) · [receipt](receipts/v0.24.0-default-500q/) | any@5 **98.2%** |
+| [`results/default-500q-dev-a9f2c7f9.jsonl`](results/default-500q-dev-a9f2c7f9.jsonl) | develop `a9f2c7f9` (2026-12-31, pre-release guard for #1886) · [receipt](receipts/dev-a9f2c7f9-default-500q/) | any@5 **98.2%** |
 | [`results/default-500q-v0.20.0.jsonl`](results/default-500q-v0.20.0.jsonl) | v0.20.0 | any@5 98.2% |
 | [`results/default-500q-v0.19.0.jsonl`](results/default-500q-v0.19.0.jsonl) | v0.19.0 | any@5 98.2% |
 | [`results/default-500q-v017.jsonl`](results/default-500q-v017.jsonl) | v0.17.0 | any@5 98.4% |

@@ -19,10 +19,12 @@ pub mod consolidation_api;
 pub mod consolidation_exec;
 pub mod consolidation_plan;
 mod dimension_check;
+mod doc_privacy;
 pub mod doc_similarity;
 pub mod dream;
 mod edges;
 mod embed;
+mod embedder_handle;
 mod embedding;
 pub mod remote_guard;
 pub mod session_view;
@@ -33,7 +35,12 @@ pub mod skill_package;
 pub mod skill_remote;
 #[cfg(test)]
 mod skill_remote_tests;
+pub use embedder_handle::EmbedderHandle;
 pub use embedding::EmbeddingWarmer;
+#[cfg(test)]
+mod boost_reorder_bench;
+#[cfg(test)]
+mod bulk_write_bench;
 pub mod embedding_config;
 #[cfg(test)]
 mod engine_settings_tests;
@@ -42,6 +49,7 @@ mod error;
 mod error_class_tests;
 pub mod extraction;
 mod forget_request;
+mod forgotten;
 pub mod graph;
 pub mod graph_rerank;
 pub mod graph_view;
@@ -69,6 +77,9 @@ mod privacy_field_tests;
 #[cfg(test)]
 mod privacy_write_tests;
 pub mod private_file;
+mod rank_sum;
+#[cfg(test)]
+mod recall_boost_tests;
 mod redaction_flags;
 #[cfg(test)]
 mod search_window_tests;
@@ -77,6 +88,7 @@ mod timeline_write_tests;
 #[cfg(test)]
 mod write_path_tests;
 
+pub use doc_privacy::{DocUpdateOutcome, DocWriteOutcome};
 pub use forget_request::{
     ForgetErrorKind, ForgetInput, ForgetRequest, ForgetRequestError, resolve_memory_id,
 };
@@ -106,6 +118,7 @@ mod recall_cache;
 pub mod recall_exec;
 pub mod recall_explain;
 mod recall_filter;
+pub mod recall_paging;
 mod recall_request;
 pub mod recall_settings;
 pub mod remember_exec;
@@ -124,6 +137,7 @@ pub mod tombstone;
 mod types;
 pub mod update_check;
 pub mod update_exec;
+pub(crate) mod widen;
 
 pub use chunker::{
     CodeChunk, TextChunk, chunk_code, chunk_markdown, chunk_markdown_embed_aware, detect_language,
@@ -137,9 +151,9 @@ pub use doc_similarity::{
 };
 pub use dream::{DreamPhase, DreamReport, PhaseResult, PhaseStatus};
 pub use edges::{
-    EDGE_POSSIBLE_DUPLICATE, EDGE_REFERENCED_BY, EDGE_REFERENCES, EDGE_REFERENCES_DOC,
-    EDGE_REPLIES_TO, EDGE_SIMILAR_TO, EDGE_SUPERSEDES, EDGE_TAGGED_AS, EdgeList, MemoryEdge,
-    backlink_type_for,
+    EDGE_DERIVED_FROM, EDGE_POSSIBLE_DUPLICATE, EDGE_REFERENCED_BY, EDGE_REFERENCES,
+    EDGE_REFERENCES_DOC, EDGE_REPLIES_TO, EDGE_SIMILAR_TO, EDGE_SUPERSEDES, EDGE_TAGGED_AS,
+    EdgeList, MemoryDocumentEdge, MemoryEdge, backlink_type_for,
 };
 pub use graph::{GraphEdge, GraphNode, GraphPath, GraphStats, GraphStore, GraphTriple};
 pub use graph::{Relationship, VALID_REL_TYPES, build_meta_relationship, is_relationship_meta};
@@ -168,7 +182,7 @@ pub use tombstone::Tombstone;
 
 pub use embed::Embedder;
 #[cfg(feature = "onnx")]
-pub use embed::OnnxEmbedder;
+pub use embed::{OnnxEmbedder, OnnxOptions, OnnxPaths};
 pub use engine_settings::EngineSettings;
 pub use error::{Error, ErrorClass, format_bytes};
 pub use open_config::OpenConfig;
@@ -259,7 +273,7 @@ use memory::documents::DocKind;
 use memory::store::Store;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, RwLock};
+use std::sync::RwLock;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -705,17 +719,11 @@ impl EmbeddingSettings {
 pub struct Uteke {
     store: Store,
     index: RwLock<VectorIndex>,
-    /// Shared so a call can clone the handle and embed WITHOUT holding the
-    /// slot lock: a remote backend then never serialises other requests (#1518).
-    embedder: Mutex<Option<std::sync::Arc<dyn Embedder>>>,
-    /// Cached initialization error (#822). `(message, cached_at, is_permanent)`.
-    /// Permanent failures (missing ORT lib, feature disabled) are cached forever.
-    /// Transient network failures (OpenAI/Ollama unreachable) use a 60s TTL so
-    /// they auto-retry after the outage passes. Stored as String because Error
-    /// is not Clone (contains io::Error).
-    embedder_init_error: Mutex<Option<(String, std::time::Instant, bool)>>,
-    /// Serializes building the embedder so a model load never runs twice.
-    embedder_build: Mutex<()>,
+    /// The embedder and its one-time construction, shared with every
+    /// [`EmbedderHandle`].
+    embedder: std::sync::Arc<embedder_handle::EmbedderSlot>,
+    /// Whether the embedder was compared with the store's record (#1842).
+    embedding_compared: std::sync::Once,
     /// Bounds the remote requests that embed a client-supplied string.
     remote_embeds: remote_guard::EmbedGate,
     /// Embedding backend name ("onnx", "openai", "ollama", "custom"). Used by lazy init.
@@ -764,6 +772,23 @@ pub struct Uteke {
     /// Path to the persistent embedding cache DB (`embed_cache.db`).
     /// `None` for in-memory stores (tests).
     embed_cache_path: Option<std::path::PathBuf>,
+    /// Where the ONNX backend finds its files (#1855).
+    onnx_paths: embed::OnnxPaths,
+}
+
+/// What [`Uteke::open_with`] lets a host set per engine (#1855). An empty field
+/// falls back to its environment variable, then to the default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenOptions {
+    /// The uteke home of this engine: the embedding model is read from (and
+    /// downloaded to) `<home>/models`. Instead of `UTEKE_HOME`. The database
+    /// path is the argument of `open_with`, and `uteke.toml` is not read by it.
+    pub home: Option<PathBuf>,
+    /// The ONNX Runtime library file. Instead of `ORT_LIB_PATH`. A process
+    /// loads the runtime once, so the first engine that loads a model decides.
+    pub ort_lib_path: Option<PathBuf>,
+    /// The vector index engine. Instead of `UTEKE_VECTOR_BACKEND`.
+    pub vector_backend: Option<memory::vector::VectorBackend>,
 }
 
 /// Canonical uteke embedding width (EmbeddingGemma ONNX, 768).
@@ -936,6 +961,42 @@ impl Uteke {
         )
     }
 
+    /// [`Self::open`] with explicit options (#1855), for a host that embeds the
+    /// engine and must not write process environment variables.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::open`], and `Validation` when the asked vector backend
+    /// is not compiled into this build.
+    pub fn open_with(path: impl AsRef<Path>, options: OpenOptions) -> Result<Self, Error> {
+        if let Some(b) = options.vector_backend
+            && !b.is_compiled_in()
+        {
+            return Err(Error::Validation(format!(
+                "vector backend {b:?} is not compiled into this build"
+            )));
+        }
+        let (_db_str, store) = Self::open_store(path)?;
+        let mut uteke = Self::finish_open_on(
+            store,
+            None,
+            default_embedder_backend().to_string(),
+            TierConfig::default(),
+            RecallConfig::default(),
+            EmbeddingSettings::default(),
+            graph_rerank::GraphRerankConfig::default(),
+            options.vector_backend.unwrap_or_else(|| {
+                Self::resolve_vector_backend_pref(None)
+                    .unwrap_or_else(memory::vector::VectorBackend::default_backend)
+            }),
+        )?;
+        uteke.onnx_paths = embed::OnnxPaths {
+            home: options.home,
+            ort_lib: options.ort_lib_path,
+        };
+        Ok(uteke)
+    }
+
     fn open_store(path: impl AsRef<Path>) -> Result<(String, Store), Error> {
         let db_path = path.as_ref();
         let db_str = resolve_db_path(db_path)?;
@@ -977,6 +1038,29 @@ impl Uteke {
         // Runtime engine selection (#1168): ENV > config > compiled-in default.
         let vector_backend = Self::resolve_vector_backend_pref(vector_backend_pref)
             .unwrap_or_else(memory::vector::VectorBackend::default_backend);
+        Self::finish_open_on(
+            store,
+            embedder,
+            embedder_backend,
+            tier_config,
+            recall_config,
+            embedding_settings,
+            graph_rerank_config,
+            vector_backend,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_open_on(
+        store: Store,
+        embedder: Option<Box<dyn Embedder>>,
+        embedder_backend: String,
+        tier_config: TierConfig,
+        recall_config: RecallConfig,
+        embedding_settings: EmbeddingSettings,
+        graph_rerank_config: graph_rerank::GraphRerankConfig,
+        vector_backend: memory::vector::VectorBackend,
+    ) -> Result<Self, Error> {
         // Determine index path: same directory as SQLite DB.
         // `:memory:` databases get an EPHEMERAL in-memory index instead:
         // persisting to `./uteke_index.usearch` in the CWD would make every
@@ -1089,6 +1173,9 @@ impl Uteke {
             allow_dim_mismatch,
         )?;
 
+        // The index file another process holds, while an in-memory index stands
+        // in for it.
+        let mut stand_in_for = None;
         let mut index = match &index_path {
             Some(path) => match VectorIndex::load_or_create_for(path, dims, vector_backend) {
                 Ok(idx) => idx,
@@ -1099,11 +1186,14 @@ impl Uteke {
                 Err(e @ (Error::Lock { .. } | Error::Io(_))) => {
                     tracing::warn!(
                         "Vector index at {} could not be opened ({}). \
-                         Using an in-memory index rebuilt from SQLite; index files left untouched.",
+                         Using an in-memory index rebuilt from SQLite; index files left untouched. \
+                         What this process writes is saved in SQLite, but the other process does not \
+                         find it by meaning until it restarts.",
                         path.display(),
                         e
                     );
-                    VectorIndex::new(dims)?
+                    stand_in_for = Some(path.clone());
+                    VectorIndex::with_backend(vector_backend, dims)?
                 }
                 Err(e) => {
                     // Index file is corrupt (dim mismatch, truncated, etc).
@@ -1119,10 +1209,10 @@ impl Uteke {
                     let _ = std::fs::remove_file(path);
                     let keys_path = path.with_extension("keys");
                     let _ = std::fs::remove_file(&keys_path);
-                    VectorIndex::new(dims)?
+                    VectorIndex::with_backend(vector_backend, dims)?
                 }
             },
-            None => VectorIndex::new(dims)?,
+            None => VectorIndex::with_backend(vector_backend, dims)?,
         };
 
         // The index file may carry another width than the one asked for (the
@@ -1143,18 +1233,30 @@ impl Uteke {
             if !all_memories.is_empty() {
                 // Defense-in-depth: skip any memories with empty embeddings
                 // (NULL rows already filtered in load_all SQL, but guard here too).
-                let items: Vec<(String, Vec<f32>)> = all_memories
+                let mut items: Vec<(String, Vec<f32>)> = all_memories
                     .into_iter()
                     .filter(|m| !m.embedding.is_empty())
                     .map(|m| (m.id, m.embedding))
                     .collect();
                 if !items.is_empty() {
+                    dimension_check::keep_one_width(&mut items, index.dims());
                     index.build(&items)?;
                     // Persist after the migration build: the same retry as every
                     // other index write, a failure is logged (#1758).
                     index_sync::persist_rebuilt(&mut index, &index_sync::SyncPolicy::STANDARD);
                 }
             }
+        }
+        // Then what other processes wrote while they could not get the file.
+        if let Err(e) = index.apply_missed_writes(|id| store.stored_vector(id)) {
+            tracing::warn!(
+                "Changes made by another uteke process are not in the vector index yet: {e}. \
+                 The next open tries again; `uteke repair` resyncs it."
+            );
+        }
+        // Last: what was built above is not a write the file misses.
+        if let Some(path) = &stand_in_for {
+            index.stand_in_for(path);
         }
 
         // Resolve embedding cache path: same directory as the main DB.
@@ -1170,7 +1272,7 @@ impl Uteke {
             }
         });
 
-        Ok(Self::assemble(
+        let this = Self::assemble(
             store,
             index,
             embedder,
@@ -1180,7 +1282,11 @@ impl Uteke {
             recall_config,
             graph_rerank_config,
             embed_cache_path,
-        ))
+        );
+        if this.embedder.ready()? {
+            this.compare_embedding_identity();
+        }
+        Ok(this)
     }
 
     /// The one place the struct is built, so the read-write and read-only
@@ -1200,9 +1306,8 @@ impl Uteke {
         Self {
             store,
             index: RwLock::new(index),
-            embedder: Mutex::new(embedder.map(std::sync::Arc::from)),
-            embedder_init_error: Mutex::new(None),
-            embedder_build: Mutex::new(()),
+            embedder: std::sync::Arc::new(embedder_handle::EmbedderSlot::new(embedder)),
+            embedding_compared: std::sync::Once::new(),
             remote_embeds: remote_guard::EmbedGate::default(),
             embedder_backend,
             embedding_settings,
@@ -1222,6 +1327,7 @@ impl Uteke {
             room_naming_settings: room_naming::RoomNamingSettings::default(),
             doc_similarity_settings: doc_similarity::DocSimilaritySettings::default(),
             embed_cache_path,
+            onnx_paths: embed::OnnxPaths::default(),
         }
     }
 
@@ -1354,88 +1460,90 @@ impl Uteke {
         self.fallback_settings = settings;
     }
 
-    /// Lazy-load the ONNX embedding engine on first use.
+    /// Build the embedder on first use (see [`EmbedderHandle`]).
     ///
     /// Commands that don't need embedding (list, get, stats, tags, namespace,
     /// aging, export, forget) never trigger this, making them instant (~1ms)
     /// instead of waiting for model load (~2.5s).
-    ///
-    /// On failure, the error is cached (#822) so subsequent calls return
-    /// immediately instead of retrying the expensive ORT/model init on every
-    /// request (which causes log spam and CPU waste in Docker environments).
     fn ensure_embedder(&self) -> Result<(), Error> {
-        if self.embedder_ready()? {
-            return Ok(());
+        if !self.embedder.ready()? {
+            self.embedder_handle().ensure()?;
         }
-        // One thread builds, the others wait here: a model load must not run
-        // twice. The embedder lock itself is only taken to look and to swap.
-        let _building = self
-            .embedder_build
-            .lock()
-            .map_err(|_| Error::lock("embedder build lock"))?;
-        if self.embedder_ready()? {
-            return Ok(());
-        }
+        // Not where it is built: a handle may have built it, without the store.
+        self.compare_embedding_identity();
+        Ok(())
+    }
 
-        // #822: Short-circuit — return the cached init error if we already
-        // failed. Permanent failures (ORT lib missing) are cached forever;
-        // transient network failures use a 60s TTL.
-        if let Ok(mut cached) = self.embedder_init_error.lock() {
-            if let Some((ref msg, cached_at, is_permanent)) = *cached {
-                if is_permanent || cached_at.elapsed() < std::time::Duration::from_secs(60) {
-                    return Err(Error::embed_msg(format!(
-                        "Embedder initialization previously failed (cached): {msg}"
-                    )));
-                }
-                tracing::info!("Embedder init error cache expired (60s TTL), retrying...");
-                *cached = None;
-            }
-        }
-
-        tracing::debug!(backend = %self.embedder_backend, "Lazy-initializing embedding backend");
-        let settings = EmbeddingSettings::resolve_with_defaults(&self.embedding_settings);
-        let index_dims = self.index.read().map(|i| i.dims()).ok();
-        let plan = embed::factory::Plan {
-            backend: &self.embedder_backend,
-            settings: &settings,
-            cache_path: self.embed_cache_path.as_deref(),
-            fallback: &self.fallback_settings,
-            // Without a readable index there is nothing to disagree with.
-            index_dims: index_dims.unwrap_or(0),
-            allow_dim_mismatch: index_dims.is_none()
-                || std::env::var("UTEKE_ALLOW_DIM_MISMATCH").as_deref() == Ok("1"),
-        };
-        match embed::factory::build(&plan) {
-            Ok(embedder) => {
-                *self
-                    .embedder
-                    .lock()
-                    .map_err(|_| Error::lock("embedder lock during lazy init"))? =
-                    Some(std::sync::Arc::from(embedder));
-                Ok(())
-            }
-            Err(failure) => {
-                if let Some(permanent) = failure.cache {
-                    let _ = self.embedder_init_error.lock().map(|mut g| {
-                        *g = Some((
-                            failure.error.to_string(),
-                            std::time::Instant::now(),
-                            permanent,
-                        ))
-                    });
-                }
-                Err(failure.error)
-            }
+    /// A cheap, cloneable, `Send + Sync` handle to this engine's embedder
+    /// (#1853). It borrows nothing, so a host that keeps `Uteke` behind a lock
+    /// can load the model or embed on another thread while the lock is free.
+    /// Take it after [`Self::set_fallback_settings`]: a handle builds the shared
+    /// embedder with the settings it was made with, for the engine as well.
+    pub fn embedder_handle(&self) -> EmbedderHandle {
+        EmbedderHandle {
+            slot: self.embedder.clone(),
+            backend: self.embedder_backend.clone(),
+            settings: self.embedding_settings.clone(),
+            fallback: self.fallback_settings.clone(),
+            cache_path: self.embed_cache_path.clone(),
+            index_dims: self.index.read().map(|i| i.dims()).ok(),
+            paths: self.onnx_paths.clone(),
         }
     }
 
-    /// Whether the embedder slot is filled (the lock is held for the look only).
-    fn embedder_ready(&self) -> Result<bool, Error> {
-        Ok(self
-            .embedder
-            .lock()
-            .map_err(|_| Error::lock("embedder lock"))?
-            .is_some())
+    /// [`Self::reconcile_embedding_identity`] once per engine, at the first use
+    /// of its embedder.
+    fn compare_embedding_identity(&self) {
+        self.embedding_compared.call_once(|| {
+            if let Some(identity) = self.current_embedder_identity() {
+                self.reconcile_embedding_identity(&identity);
+            }
+        });
+    }
+
+    /// Compare the store's recorded embedding identity with the embedder that
+    /// was just built (#1842). Fresh stores (no persisted vectors) are stamped
+    /// automatically; stores predating the fingerprint stay unstamped until
+    /// the first full `repair --reembed --force` pass; a mismatch is a loud
+    /// warning because the persisted vectors were produced by a different
+    /// embedder and recall degrades until they are rewritten.
+    fn reconcile_embedding_identity(&self, identity: &str) {
+        let has_vectors = match self.store.has_persisted_vectors() {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    "Cannot count persisted vectors for the embedding identity check"
+                );
+                return;
+            }
+        };
+        match self.store.embedding_identity() {
+            // Nothing embedded yet, so nothing can be stale: follow the
+            // embedder that is configured now.
+            Ok(stored) if !has_vectors => {
+                if stored.as_deref() != Some(identity)
+                    && let Err(e) = self.store.set_embedding_identity(identity)
+                {
+                    tracing::warn!(error = %e, "Failed to record embedding identity");
+                }
+            }
+            // Every store older than this check: `uteke doctor` says it, a
+            // warning on every recall would be noise.
+            Ok(None) => tracing::debug!(
+                current = %identity,
+                "This store has vectors but no recorded embedding identity"
+            ),
+            Ok(Some(stored)) if stored != identity => {
+                tracing::warn!(
+                    stored = %stored,
+                    current = %identity,
+                    "Embedding identity changed since these vectors were written; recall quality \
+                     degrades until `uteke repair --reembed --force` re-embeds the store"
+                );
+            }
+            _ => {}
+        }
     }
 
     /// Pin a memory so it never decays.
@@ -1823,7 +1931,8 @@ impl Uteke {
         author: Option<&str>,
         parent_slug: Option<&str>,
     ) -> Result<String, Error> {
-        self.doc_upsert_inner(slug, title, content, tags, author, parent_slug, false)
+        self.doc_upsert_detailed(slug, title, content, tags, author, parent_slug)
+            .map(|w| w.id)
     }
 
     /// [`Self::doc_upsert_with_parent`]; with `defer_embedding` the chunks are
@@ -1839,7 +1948,7 @@ impl Uteke {
         author: Option<&str>,
         parent_slug: Option<&str>,
         defer_embedding: bool,
-    ) -> Result<String, Error> {
+    ) -> Result<DocWriteOutcome, Error> {
         self.doc_upsert_full(
             slug,
             title,
@@ -1855,6 +1964,8 @@ impl Uteke {
 
     /// [`Self::doc_upsert_inner`] with the content type and metadata of the
     /// document: the skill library stores package files as `skill` (#1731).
+    /// Every new version of a document goes through here, and so through the
+    /// privacy filter (#1880), before it is embedded or stored.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn doc_upsert_full(
         &self,
@@ -1867,8 +1978,20 @@ impl Uteke {
         defer_embedding: bool,
         content_type: &str,
         metadata: serde_json::Value,
-    ) -> Result<String, Error> {
+    ) -> Result<DocWriteOutcome, Error> {
         let now = chrono::Utc::now().to_rfc3339();
+        let as_given = privacy::PrivacyConfig {
+            mode: privacy::PrivacyMode::Off,
+            ..Default::default()
+        };
+        // Masking a skill file would change the bytes its hash covers.
+        let filter = if content_type == "skill" {
+            &as_given
+        } else {
+            &self.privacy_config
+        };
+        let prepared = doc_privacy::prepare(filter, title, content, tags, metadata)?;
+        let content = prepared.content.as_str();
 
         // Resolve parent if specified.
         let (parent_id, parent_path, parent_depth) = match parent_slug {
@@ -1902,12 +2025,12 @@ impl Uteke {
         let doc = Document {
             id: id.clone(),
             slug: slug.to_string(),
-            title: title.to_string(),
+            title: prepared.title,
             content: content.to_string(),
             namespace: None,
             author: author.map(|s| s.to_string()),
-            tags: tags.iter().map(|t| t.to_string()).collect(),
-            metadata,
+            tags: prepared.tags.clone(),
+            metadata: prepared.metadata,
             version,
             content_type: content_type.to_string(),
             created_at: now.clone(),
@@ -1929,7 +2052,7 @@ impl Uteke {
             .get_document_by_slug(&doc.slug)?
             .map(|existing| existing.id)
             .unwrap_or_else(|| doc.id.clone());
-        let tag_strings: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
+        let tag_strings = prepared.tags;
         let chunks = if defer_embedding {
             Self::unembedded_document_chunks(&chunk_doc_id, content, &tag_strings)
         } else {
@@ -1944,9 +2067,15 @@ impl Uteke {
         let doc_id = self.store.upsert_document_with_chunks(&doc, &chunks)?;
         self.sync_document_chunks_to_index(&old_chunk_ids, &chunks)?;
 
-        tracing::info!("Document '{slug}' upserted: {} chunks", chunks.len());
+        let shown = self.privacy_config.mask_note(slug);
+        tracing::info!("Document '{shown}' upserted: {} chunks", chunks.len());
 
-        Ok(doc_id)
+        Ok(DocWriteOutcome {
+            id: doc_id,
+            slug: slug.to_string(),
+            title: doc.title,
+            redactions: prepared.redactions,
+        })
     }
 
     /// Chunk `content` without embedding it: every chunk has an empty vector,
@@ -2073,11 +2202,21 @@ impl Uteke {
         tags: Option<&[String]>,
         metadata: Option<&serde_json::Value>,
     ) -> Result<Option<Document>, Error> {
-        // Resolve document.
-        let doc = match self.doc_get(id_or_slug)? {
-            Some(d) => d,
-            None => return Ok(None),
-        };
+        Ok(self
+            .doc_update_detailed(id_or_slug, title, content, tags, metadata)?
+            .map(|o| o.document))
+    }
+
+    /// The write of [`Self::doc_update`], with fields the privacy filter has
+    /// been over.
+    fn doc_update_filtered(
+        &self,
+        doc: &Document,
+        title: Option<&str>,
+        content: Option<&str>,
+        tags: Option<&[String]>,
+        metadata: Option<&serde_json::Value>,
+    ) -> Result<Option<Document>, Error> {
         let doc_id = doc.id.clone();
 
         // Content change: embed first (no locks, no transaction), then update the
@@ -2106,7 +2245,7 @@ impl Uteke {
             }
         };
 
-        tracing::info!("Document '{id_or_slug}' updated");
+        tracing::info!("Document '{}' updated", doc.slug);
         Ok(Some(updated))
     }
 
@@ -2445,11 +2584,7 @@ impl Uteke {
             )
             .collect();
 
-        results.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        sort_doc_hits(&mut results);
         results.truncate(limit);
 
         Ok(results)
@@ -2532,11 +2667,7 @@ impl Uteke {
         }
 
         let mut results: Vec<DocumentSearchResult> = fused.into_values().collect();
-        results.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        sort_doc_hits(&mut results);
         results.truncate(limit);
 
         Ok(results)
@@ -2655,12 +2786,10 @@ impl Uteke {
         // entity_filter and category_filter are not natively supported by
         // recall_hybrid, so we apply them as post-filters here (#900 cora review).
         //
-        // Over-fetch when post-filtering to compensate for rows that will be
-        // discarded by entity/category filters (CodeCora alert). A 3× multiplier
-        // is a pragmatic heuristic — it covers most selective filters without
-        // excessive DB load for small result sets.
+        // One larger window makes up for the rows they discard (see `widen`
+        // for why there is no second pass).
         let fetch_limit = if entity_filter.is_some() || category_filter.is_some() {
-            (limit.saturating_mul(3)).max(limit + 10)
+            widen::first_window(limit)
         } else {
             limit
         };
@@ -2805,8 +2934,7 @@ impl Uteke {
         };
 
         // 3. RRF merge — score by rank across both result sets
-        let mut rrf_scores: std::collections::HashMap<String, f64> =
-            std::collections::HashMap::new();
+        let mut rrf_scores = crate::rank_sum::RankSum::default();
         let mut mem_map: std::collections::HashMap<String, SearchResult> =
             std::collections::HashMap::new();
         let mut doc_map: std::collections::HashMap<String, DocumentSearchResult> =
@@ -2815,20 +2943,19 @@ impl Uteke {
         for (rank, sr) in mem_results.iter().enumerate() {
             let key = format!("mem:{}", sr.memory.id);
             let rrf = 1.0 / (RRF_K as f64 + rank as f64 + 1.0);
-            *rrf_scores.entry(key.clone()).or_default() += rrf;
+            rrf_scores.add(&key, rrf);
             mem_map.insert(key, sr.clone());
         }
 
         for (rank, dr) in doc_results.iter().enumerate() {
             let key = format!("doc:{}", dr.document.id);
             let rrf = 1.0 / (RRF_K as f64 + rank as f64 + 1.0);
-            *rrf_scores.entry(key.clone()).or_default() += rrf;
+            rrf_scores.add(&key, rrf);
             doc_map.insert(key, dr.clone());
         }
 
         // 4. Sort by RRF score descending, take top `limit`
-        let mut scored: Vec<(String, f64)> = rrf_scores.into_iter().collect();
-        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        let scored = rrf_scores.into_ranked();
 
         // RRF decides the ORDER; it must not decide the reported score. Normalizing the
         // RRF sum yields (k+1)/(k+1+rank) — a pure function of rank, identical for every
@@ -2923,7 +3050,7 @@ impl Uteke {
         // Apply the caller's threshold on reported scores — opt-in via
         // --min/--strict (config default is 0.0 since #1228). Caveat: both
         // scales here are RANK-based, not cosine, and their magnitudes
-        // differ — memory fusion scores reach ~0.2 with boosts, document
+        // differ — memory fusion scores reach ~0.05 with boosts, document
         // hybrid sums top out at ~0.033 — so any threshold above ~0.033
         // filters out ALL documents while memories survive. That asymmetry
         // is inherent to rank-based scoring (#1223: don't read these as
@@ -2999,6 +3126,17 @@ impl Uteke {
         }
         Ok(slugs)
     }
+}
+
+/// Best score first; equal scores by slug. The lists come out of a hash map, so
+/// without a tie-break the same search would answer in another order each time.
+fn sort_doc_hits(hits: &mut [DocumentSearchResult]) {
+    hits.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.document.slug.cmp(&b.document.slug))
+            .then_with(|| a.document.id.cmp(&b.document.id))
+    });
 }
 
 /// Graph visualization data (#408).
@@ -3286,6 +3424,63 @@ mod tests {
             expected.exists(),
             "expected index file {expected:?} to exist after shutdown"
         );
+    }
+
+    /// #1887: a process that cannot get the index file writes to SQLite only;
+    /// the next open that gets the file finds those writes by meaning.
+    #[test]
+    #[serial_test::serial]
+    fn writes_made_while_another_process_held_the_index_reach_it_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("uteke.db");
+        let axis = |i: usize| {
+            let mut v = vec![0.0f32; 768];
+            v[i] = 1.0;
+            v
+        };
+        let put = |u: &Uteke, text: &str, i: usize| {
+            u.remember_precomputed(text, &[], None, None, "fact", "text", &axis(i))
+                .unwrap()
+        };
+        let indexed = |u: &Uteke| {
+            let index = u.index.read().unwrap();
+            let mut ids: Vec<String> = index
+                .search(&axis(0), 10, 50)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect();
+            ids.sort();
+            ids
+        };
+        let missed = || {
+            std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|f| f.unwrap())
+                .find(|f| f.file_name().to_string_lossy().ends_with(".missed"))
+                .map_or(0, |f| {
+                    std::fs::read_to_string(f.path()).unwrap().lines().count()
+                })
+        };
+
+        let holder = Uteke::open(&db).unwrap();
+        let first = put(&holder, "written by the holder", 0);
+        let doomed = put(&holder, "written by the holder, forgotten by the other", 1);
+
+        let other = Uteke::open(&db).unwrap();
+        assert_eq!(missed(), 0, "opening alone writes nothing");
+        let second = put(&other, "written while the file was held", 2);
+        other.forget(&doomed).unwrap();
+        assert_eq!(missed(), 2, "listed at the write, not at exit");
+        drop(other);
+        drop(holder);
+
+        let mut expected = vec![first, second];
+        expected.sort();
+        let reopened = Uteke::open(&db).unwrap();
+        assert_eq!(indexed(&reopened), expected);
+        assert_eq!(missed(), 0, "applied once");
+        drop(reopened);
+        assert_eq!(indexed(&Uteke::open(&db).unwrap()), expected, "and saved");
     }
 
     /// #1758: an index file that is gone is rebuilt from SQLite at open and

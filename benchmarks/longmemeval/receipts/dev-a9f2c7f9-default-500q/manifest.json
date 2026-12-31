@@ -1,0 +1,73 @@
+{
+ "schema": "uteke-benchmark-receipt/1",
+ "benchmark": "LongMemEval-S",
+ "release": "unreleased develop a9f2c7f9 (2026-12-31)",
+ "run": {
+  "strategy": "default",
+  "questions": 500,
+  "date": "2026-12-31",
+  "where": "Modal x86_64; uteke built in-image from the exact git source a9f2c7f9 (rust stable, cargo build -p uteke-cli; the image build prints `uteke 0.24.2`); the ONNX runtime library is the official ORT x86_64 shared lib reused from the v0.24.2 release tarball (standard asset — that release no longer ships the -legacy- asset)",
+  "modal_run": "https://modal.com/apps/ajianaz/main/ap-Q5pEeJ13vA1wnZB0SkUlC0",
+  "command": "UTEKE_GIT_REF=a9f2c7f9384ae95058c51fbeb01236eb0fc29144 UTEKE_RELEASE=v0.24.2 python3 -m modal run benchmarks/longmemeval/scripts/modal_fanout.py --strategy default --num-shards 10 --tag dev-a9f2c7f9-500q --outdir results_500q_dev_a9f2c7f9 — 10 shards x 50 questions, per-shard wall time 9317-13297 s, cost $3.98"
+ },
+ "commit": {
+  "measured_sha": "a9f2c7f9384ae95058c51fbeb01236eb0fc29144",
+  "dirty": false,
+  "dirty_note": "the measured binary is a clean in-image build of this exact source sha (downloaded as the github archive tarball); the local harness driver carried an uncommitted image-build URL fallback patch (release-asset download only, no effect on measurement)",
+  "workspace_version_at_sha": "0.24.2",
+  "release_tag_commit": "not a release: develop tip at run time (2026-12-31)",
+  "release_tag_difference": "the measured binary is built from this develop sha, not from a release tag"
+ },
+ "dependencies": {
+  "cargo_lock_sha256_at_measured_sha": "e6e9dd4ab48d8c6f722e04fbb5518d5faf712c014cfab9861a741d453cade395",
+  "ort": "2.0.0-rc.15",
+  "other": "the lock file above pins them"
+ },
+ "dataset": {
+  "file": "longmemeval_s_cleaned.json",
+  "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
+  "source": "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned (longmemeval_s_cleaned.json)",
+  "revision": "same file the v0.24.0 receipt records (identical sha256)"
+ },
+ "raw_scores": {
+  "file": "../../results/default-500q-dev-a9f2c7f9.jsonl",
+  "format": "ndjson, one question per line: question_id, question_type, retrieval_results (retrieved_session_ids best first, per-question metrics)",
+  "sha256": "3b6798174f6ea4af3f20dfe19d2ac5db506f202d0adcfc42a98c2875c1674ef9",
+  "questions": 500
+ },
+ "summary": "summary.json",
+ "recompute": "python3 benchmarks/scripts/score_longmemeval.py --data <longmemeval_s_cleaned.json> --results benchmarks/longmemeval/results/default-500q-dev-a9f2c7f9.jsonl",
+ "scope": "SCOPE.md",
+ "headline_claims": [
+  {
+   "id": "recall_any@5_full500",
+   "value": 0.982,
+   "path": "summary.json#/full500/recall_any@5"
+  },
+  {
+   "id": "recall_any@10_full500",
+   "value": 0.988,
+   "path": "summary.json#/full500/recall_any@10"
+  },
+  {
+   "id": "recall_all@5_full500",
+   "value": 0.88,
+   "path": "summary.json#/full500/recall_all@5"
+  },
+  {
+   "id": "recall_all@10_full500",
+   "value": 0.954,
+   "path": "summary.json#/full500/recall_all@10"
+  },
+  {
+   "id": "coverage@5_full500",
+   "value": 0.9432,
+   "path": "summary.json#/full500/coverage@5"
+  },
+  {
+   "id": "miss@50_full500",
+   "value": 0,
+   "path": "summary.json#/full500/miss@50"
+  }
+ ]
+}

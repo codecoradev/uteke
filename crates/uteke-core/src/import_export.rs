@@ -145,6 +145,8 @@ struct StructureCounts {
     rooms_existing: usize,
     room_documents_linked: usize,
     room_documents_missing: usize,
+    redacted: usize,
+    rejected_secret: usize,
 }
 
 /// The id of an imported row (#1633): a UUID, stored in the canonical
@@ -266,8 +268,8 @@ impl crate::Uteke {
         let mut deduped = 0;
         let mut id_conflicts = 0;
         let mut soft_deleted = 0;
-        let mut redacted = 0;
-        let mut rejected_secret = 0;
+        let mut redacted = structure.redacted;
+        let mut rejected_secret = structure.rejected_secret;
         let mut rejected_tombstone = 0;
         let mut deferred_embedding = 0;
         let mut room_links = RoomLinks::default();
@@ -679,7 +681,10 @@ impl crate::Uteke {
         let existing = match self.store.get_document_by_slug(slug) {
             Ok(d) => d,
             Err(e) => {
-                tracing::warn!("Skipping import document {slug}: {e}");
+                tracing::warn!(
+                    "Skipping import document {}: {e}",
+                    self.privacy_config.mask_note(slug)
+                );
                 *skipped += 1;
                 return;
             }
@@ -698,7 +703,9 @@ impl crate::Uteke {
             (Some(_), Some(p)) => Some(p),
             (Some(p), None) => {
                 tracing::warn!(
-                    "Import document {slug}: parent {p:?} not found, stored at the root"
+                    "Import document {}: parent {:?} not found, stored at the root",
+                    self.privacy_config.mask_note(slug),
+                    self.privacy_config.mask_note(p)
                 );
                 counts.parent_unresolved += 1;
                 // An existing document keeps the parent it has.
@@ -715,16 +722,37 @@ impl crate::Uteke {
             .filter(|t| !t.is_empty())
             .unwrap_or(slug);
         let parent_id = parent.as_ref().map(|p| p.id.clone());
+        let tags: Vec<&str> = row.tags.iter().map(String::as_str).collect();
+        // Compared as it would be stored: after the privacy filter (#1880).
+        let masked = match crate::doc_privacy::prepare(
+            &self.privacy_config,
+            title,
+            &row.content,
+            &tags,
+            serde_json::Value::Null,
+        ) {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!(
+                    "Skipping import document {}: {e}",
+                    self.privacy_config.mask_note(slug)
+                );
+                if matches!(e, Error::SecretDetected { .. }) {
+                    counts.rejected_secret += 1;
+                }
+                *skipped += 1;
+                return;
+            }
+        };
         if let Some(d) = &existing
-            && d.title == title
-            && d.content == row.content
-            && d.tags == row.tags
+            && d.title == masked.title
+            && d.content == masked.content
+            && d.tags == masked.tags
             && d.parent_id == parent_id
         {
             counts.documents_unchanged += 1;
             return;
         }
-        let tags: Vec<&str> = row.tags.iter().map(String::as_str).collect();
         let author = row
             .author
             .as_deref()
@@ -738,10 +766,19 @@ impl crate::Uteke {
             parent.as_ref().map(|p| p.slug.as_str()),
             defer_embedding,
         ) {
-            Ok(_) if existing.is_some() => counts.documents_updated += 1,
-            Ok(_) => counts.documents_imported += 1,
+            Ok(w) => {
+                counts.redacted += usize::from(!w.redactions.is_empty());
+                if existing.is_some() {
+                    counts.documents_updated += 1;
+                } else {
+                    counts.documents_imported += 1;
+                }
+            }
             Err(e) => {
-                tracing::warn!("Skipping import document {slug}: {e}");
+                tracing::warn!(
+                    "Skipping import document {}: {e}",
+                    self.privacy_config.mask_note(slug)
+                );
                 *skipped += 1;
             }
         }
@@ -1218,6 +1255,7 @@ mod defer_embedding_tests {
         let limited = ReembedOptions {
             limit: Some(2),
             pause: std::time::Duration::ZERO,
+            ..Default::default()
         };
         let first = u.reembed_missing_with(limited).unwrap();
         assert_eq!(
@@ -1253,6 +1291,7 @@ mod defer_embedding_tests {
             .reembed_missing_with(ReembedOptions {
                 limit: Some(0),
                 pause: std::time::Duration::ZERO,
+                ..Default::default()
             })
             .unwrap();
         assert_eq!((r.reembedded, r.remaining), (0, 1));
@@ -1317,6 +1356,7 @@ mod defer_embedding_tests {
         let one = ReembedOptions {
             limit: Some(1),
             pause: std::time::Duration::ZERO,
+            ..Default::default()
         };
         let r = u.reembed_missing_with(one).unwrap();
         assert_eq!((r.failed, r.reembedded, r.remaining), (2, 1, 0));
@@ -1340,6 +1380,7 @@ mod defer_embedding_tests {
             .reembed_missing_with(ReembedOptions {
                 limit: Some(1),
                 pause: std::time::Duration::ZERO,
+                ..Default::default()
             })
             .unwrap();
         assert_eq!((r.reembedded, r.chunks_reembedded), (1, 0));

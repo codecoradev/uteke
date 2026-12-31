@@ -4,7 +4,7 @@ title: Organizing Memories
 
 # Organizing Memories
 
-Uteke stores all memories in a **flat structure** — there are no rigid L0–L3 layers or forced hierarchies. Instead, an **implicit hierarchy** emerges naturally from three existing fields:
+Uteke stores all memories in a **flat structure**: there are no rigid L0–L3 layers or forced hierarchies. Instead, an **implicit hierarchy** emerges naturally from three existing fields:
 
 | Field | Purpose | Range |
 |---|---|---|
@@ -27,7 +27,7 @@ Combined with built-in **recency decay** (type-based half-life) and **salience s
 
 Each `memory_type` has a configurable **half-life** (`type_half_life_days` in config):
 
-- **Decisions** and **preferences** are evergreen — slow decay (default: 365 days)
+- **Decisions** and **preferences** are evergreen: slow decay (default: 365 days)
 - **Procedures** and **context** decay moderately (default: 90 days)
 - **Facts** and **events** decay faster (default: 30 days)
 
@@ -65,7 +65,7 @@ uteke remember "Standup moved to 9:30am today" \
   --type event --importance 0.2
 ```
 
-This will naturally age out — no manual cleanup needed.
+This will naturally age out; no manual cleanup needed.
 
 ### Store an atomic fact
 

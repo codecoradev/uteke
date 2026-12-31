@@ -13,7 +13,18 @@ struct App {
 
 impl App {
     fn new(mode: PrivacyMode) -> Self {
-        let mut u = Uteke::open_with_backend(":memory:", None).expect("open without embedder");
+        Self::over(
+            Uteke::open_with_backend(":memory:", None).expect("open without embedder"),
+            mode,
+        )
+    }
+
+    /// Documents are embedded when they are written, so they need an embedder.
+    fn with_embedder(mode: PrivacyMode) -> Self {
+        Self::over(uteke_core::test_support::open_keyword(), mode)
+    }
+
+    fn over(mut u: Uteke, mode: PrivacyMode) -> Self {
         u.set_privacy_config(PrivacyConfig {
             mode,
             allowlist: Vec::new(),
@@ -185,4 +196,45 @@ fn put_memory_reports_redacted_and_strict_covers_source_and_metadata() {
         Some(json!({"content": "plain", "metadata": {"k": token()}})),
     );
     assert_eq!((status, &body["error"]), (400, &json!("secret_detected")));
+}
+
+/// Documents pass the same filter (#1880), and the answers keep their shape.
+#[test]
+fn documents_are_masked_and_strict_refuses_them() {
+    let app = App::with_embedder(PrivacyMode::Redact);
+    let post = |app: &App, url: &str, body: Value| app.call(Method::Post, url, Some(body));
+    let (status, made, _) = post(
+        &app,
+        "/doc/create",
+        json!({"slug": "d", "title": "D", "content": format!("key {}", token())}),
+    );
+    assert_eq!(status, 200, "{made}");
+    let mut keys: Vec<&String> = made.as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["id", "slug"]);
+    let (_, doc, raw) = post(&app, "/doc/get", json!({"id": "d"}));
+    assert!(!raw.contains(&token()), "{raw}");
+    assert_eq!(doc["metadata"]["redacted"], true);
+    let (status, doc, raw) = post(&app, "/doc/update", json!({"id": "d", "title": token()}));
+    assert_eq!(status, 200, "{raw}");
+    assert!(
+        doc["title"].as_str().unwrap().contains("[REDACTED:") && !raw.contains(&token()),
+        "{raw}"
+    );
+
+    let strict = App::with_embedder(PrivacyMode::Strict);
+    post(
+        &strict,
+        "/doc/create",
+        json!({"slug": "d", "content": "clean"}),
+    );
+    for (url, body) in [
+        ("/doc/create", json!({"slug": "e", "content": token()})),
+        ("/doc/update", json!({"id": "d", "content": token()})),
+    ] {
+        let (status, body, raw) = post(&strict, url, body);
+        assert_eq!((status, &body["error"]), (400, &json!("secret_detected")));
+        assert_eq!(body["kinds"], json!(["github-token"]));
+        assert!(!raw.contains(&token()));
+    }
 }

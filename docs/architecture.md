@@ -57,11 +57,11 @@ title: Architecture
 
 ## How It Works
 
-1. **`remember`** — Text is embedded into a 768d vector via ONNX → stored in SQLite + indexed in usearch
-2. **`recall`** — Query is embedded → usearch finds nearest neighbors + FTS5 finds keyword matches → RRF merges both result sets → hot memories get +0.1 score boost → returns ranked results
-3. **`search`** — SQLite FTS5 keyword search (phrase match + token-OR fallback, scoped to namespace)
-4. **`forget`** — Incremental delete from usearch + SQLite (no rebuild)
-5. Everything lives in `~/.codecora/uteke/` — fully local, fully yours
+1. **`remember`**: Text is embedded into a 768d vector via ONNX → stored in SQLite + indexed in usearch
+2. **`recall`**: Query is embedded → usearch finds nearest neighbors + FTS5 finds keyword matches → RRF merges both result sets → hot memories get +0.1 score boost → returns ranked results
+3. **`search`**: SQLite FTS5 keyword search (phrase match + token-OR fallback, scoped to namespace)
+4. **`forget`**: Incremental delete from usearch + SQLite (no rebuild)
+5. Everything lives in `~/.codecora/uteke/`: fully local, fully yours
 
 ## Data Flow
 
@@ -111,7 +111,7 @@ ID → usearch REMOVE (RwLock write, acquired first)
               usearch SAVE (atomic)
 ```
 
-Index lock acquired **before** SQLite delete — narrows the inconsistency window.
+Index lock acquired **before** SQLite delete: narrows the inconsistency window.
 
 
 ### Extract / Import / Export (v0.7.0)
@@ -191,11 +191,11 @@ cache is strategy-keyed, so `graph` entries never collide with `hybrid`/
 
 ### Atomic File Writes
 
-All critical file I/O uses the `.tmp` + `rename` pattern. On POSIX filesystems, `rename` is atomic — a crash mid-write never leaves a corrupt file, only the old version.
+All critical file I/O uses the `.tmp` + `rename` pattern. On POSIX filesystems, `rename` is atomic; a crash mid-write never leaves a corrupt file, only the old version.
 
 ### Schema Versioning
 
-Integer counter in `schema_version` table. Migrations run automatically on upgrade. Currently at v25. Schema history: v4 rooms, v5 memory_tags junction, v6 content_type column, v7 knowledge graph, v8 `memory_edges` + `slug` (#346), v9 `timeline_events` table (#347), v10 `source` + `source_type` (#348), v11 documents + document_chunks (#406), v12 hierarchy (parent_id on documents, room tables added to SCHEMA constant), v13 global documents (namespace deprecated, author column, slug uniqueness), v14 `memory_type` added to FTS5 index (#662), v15 `room_documents` junction table for room↔document linking (#689), v16 `author_type` column (human|agent) (#1083), v17 `deprecated_at` column — time-travel deprecation predicate (#1086), v18 provenance chain — `source_hash`, actor, `evidence_json` (#1172), v19 `rooms.description` for room rename/update (#1202), v20 audit-grade timeline — FK CASCADE dropped from `timeline_events` so history survives forget/deprecation, plus `created`-event backfill (#1280), v21 `recall_count` — recall/search hits counted apart from `access_count` (#1337), v22 `author` on memories, backfilled from the room link when a memory is in exactly one room (#1427), v23 `rejected_values` — tombstones of values forgotten as wrong, which every write refuses (#1597), v24 `observations` — the raw capture queue: conversation turns waiting for deferred, budgeted fact extraction (#1466), v25 `idx_memories_source` — an index so the session view finds a session's memories without scanning the table (#1670). Zero data loss guaranteed.
+Integer counter in `schema_version` table. Migrations run automatically on upgrade. Currently at v31. Schema history: v4 rooms, v5 memory_tags junction, v6 content_type column, v7 knowledge graph, v8 `memory_edges` + `slug` (#346), v9 `timeline_events` table (#347), v10 `source` + `source_type` (#348), v11 documents + document_chunks (#406), v12 hierarchy (parent_id on documents, room tables added to SCHEMA constant), v13 global documents (namespace deprecated, author column, slug uniqueness), v14 `memory_type` added to FTS5 index (#662), v15 `room_documents` junction table for room↔document linking (#689), v16 `author_type` column (human|agent) (#1083), v17 `deprecated_at` column — time-travel deprecation predicate (#1086), v18 provenance chain — `source_hash`, actor, `evidence_json` (#1172), v19 `rooms.description` for room rename/update (#1202), v20 audit-grade timeline — FK CASCADE dropped from `timeline_events` so history survives forget/deprecation, plus `created`-event backfill (#1280), v21 `recall_count` — recall/search hits counted apart from `access_count` (#1337), v22 `author` on memories, backfilled from the room link when a memory is in exactly one room (#1427), v23 `rejected_values` — tombstones of values forgotten as wrong, which every write refuses (#1597), v24 `observations` — the raw capture queue: conversation turns waiting for deferred, budgeted fact extraction (#1466), v25 `idx_memories_source` — an index so the session view finds a session's memories without scanning the table (#1670), v26 `room_aliases`, so a renamed room keeps its old id (#1714), v27 the personal skill library (#1731), v28 a partial index for pinned memories (#1804), v29 `memory_document_edges` — from a memory to the document it came from (#1846), v30 `embedding_meta` — which embedding model made the vectors (#1842), v31 `forgotten_values` — hashes of forgotten texts, which capture does not store again (#1911). Zero data loss guaranteed.
 
 ### Rooms
 
@@ -213,7 +213,7 @@ The `timeline_events` table (schema v9) records an append-only audit log per mem
 
 ### Salience + Recency (#352)
 
-Dual-axis recall boost applied after the RRF merge:
+Dual-axis recall boost applied after the RRF merge. Each axis raises a score by at most its weight as a share of that score (0.1 = up to 10%), so it has the same effect under every strategy (#1878):
 - **Salience**: higher-scored by type weight (decision > insight > fact > note)
 - **Recency**: exponential decay `exp(-age/τ)` where τ is a per-type time constant
 
@@ -230,8 +230,8 @@ The `source` and `source_type` columns (schema v10) track where a memory came fr
 ### MCP Transport (#381)
 
 The `uteke-mcp` crate provides a shared JSON-RPC handler used by both:
-- **stdio binary** (`uteke-mcp`) — for local agents (Claude Desktop, Cursor)
-- **HTTP endpoint** (`POST /mcp` on `uteke-serve`) — for remote MCP clients
+- **stdio binary** (`uteke-mcp`): for local agents (Claude Desktop, Cursor)
+- **HTTP endpoint** (`POST /mcp` on `uteke-serve`): for remote MCP clients
 
 Protocol version: `2025-06-18` (Streamable HTTP spec). 1 MiB body limit enforced on HTTP endpoint. JSON-RPC 2.0 strict compliance (v0.6.7, #573/#576): tagged union responses, no notification response, Claude Code compatible.
 
@@ -285,7 +285,7 @@ Notes:
 | 1,000 memories | 49ms | 13ms |
 | 10,000 memories* | ~55ms (est.) | ~20ms (est.) |
 
-*\*10K estimated — HNSW vector search is O(log n)*
+*\*10K estimated: HNSW vector search is O(log n)*
 
 Benchmarked on Oracle Cloud ARM (Ampere Altra), CPU-only, no GPU.
 

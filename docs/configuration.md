@@ -10,9 +10,9 @@ Uteke supports `uteke.toml` configuration with layered resolution.
 
 Uteke searches for config in this order. Last match wins (highest priority):
 
-1. **(built-in defaults)** — Hardcoded defaults
-2. **`~/.codecora/uteke/uteke.toml`** — Global user-level config
-3. **`.uteke/uteke.toml`** — Project-level (in current working directory)
+1. **(built-in defaults)**: Hardcoded defaults
+2. **`~/.codecora/uteke/uteke.toml`**: Global user-level config
+3. **`.uteke/uteke.toml`**: Project-level (in current working directory)
 
 Config file path is auto-resolved (no `--config` flag). Layered merge: each file overlays the previous, with field-level granularity (only keys explicitly present override).
 
@@ -53,6 +53,41 @@ port = 8767
 # Env override: UTEKE_VECTOR_BACKEND=usearch|vecq
 backend = "usearch"
 ```
+
+## Cloud Mode (#1791)
+
+With `UTEKE_BASE_URL` set, the CLI routes memory, room and document commands to a remote
+endpoint (for Uteke Cloud, `https://uteke.app/api/v2`; the value works with or without `/api/v2`) instead of the local store, authenticated with
+`UTEKE_CLOUD_TOKEN`. The same commands work against your own `uteke-serve` or against
+Uteke Cloud; the CLI reads the answers of both:
+
+```bash
+# Route memory/room/doc commands to Uteke Cloud
+UTEKE_BASE_URL=https://uteke.app/api/v2 UTEKE_CLOUD_TOKEN=<token> uteke room recall project:uteke --limit 3
+UTEKE_BASE_URL=https://uteke.app/api/v2 UTEKE_CLOUD_TOKEN=<token> uteke remember --room project:uteke "deployment note"
+```
+
+- **Routed commands**: `remember` (also with `--room`), `recall`, `search`, `list`, `get`,
+  `stats`, `forget`, every `room` subcommand except `room consolidate`, and `doc`
+  `create`/`get`/`list`/`children`/`search`/`delete` (`doc children` on `uteke-serve` only).
+- **Filters**: Uteke Cloud recalls memories without the `--tags`, `--type doc` and `room recall --author` filters.
+  The CLI refuses an answer whose hits do not match the filter you gave.
+- **Refused on Uteke Cloud**, which has no such option: `recall --explain`, `--enrich` and any `--strategy` other
+  than `fusion`, `room recall --min` with a query, and `list --at`.
+- **What Uteke Cloud leaves out**: a plain `recall` finds memories only and says so on stderr (use `doc search` for
+  documents), and `room recall` without `--limit` returns at most 100 memories.
+- **`remember --room`** takes no `--source`, `--source-type`, `--author-type`, `--valid-from`, `--valid-until` or
+  `--detect-contradiction` on any remote; store the memory without `--room` and link it.
+- **Not routed**: everything else (`dream`, `graph`, `doctor`, `import`, …) refuses with a
+  clear message instead of silently hitting the local store; running them against the wrong
+  database would split the data (#1439 lesson applied to the cloud target).
+- **`--store` stays local-only**: passing it keeps the run local even when the env is set.
+- **No silent fallback**: if `UTEKE_CLOUD_TOKEN` is missing, the command warns and uses the
+  local store; set `UTEKE_STRICT=1` to make that a hard error instead. A refused request
+  (401 and friends) always fails the command: nothing lands in the local store.
+- **Recall flags**: flags with no wire field on the remote (`--salience`, `--recency`,
+  `--related`, `--depth`, `--where`) are refused with a message, not dropped silently (#1332).
+- Env unset → behavior unchanged (local store).
 
 ## Server Mode
 
@@ -115,7 +150,7 @@ Things to know:
 
 Configure the embedding backend. Three backends are supported:
 
-- **`onnx`** (default) — fully offline, EmbeddingGemma Q4, 768d. Zero API keys, zero network.
+- **`onnx`** (default): fully offline, EmbeddingGemma Q4, 768d. Zero API keys, zero network.
 - **`openai`** — OpenAI `text-embedding-3-small` (1536d) or `text-embedding-3-large` (3072d). Requires API key.
 - **`ollama`** — local Ollama server with models like `nomic-embed-text` (768d) or `mxbai-embed-large` (1024d). No API key, runs on `http://localhost:11434`.
 
@@ -158,19 +193,19 @@ If you open an existing store with a different backend (different dims), the fir
 
 ```
 Embedding dimension mismatch: index has 768d vectors but backend 'openai' produces 1536d.
-Rebuild the index (`uteke repair`) or switch backend.
+Replace the vectors (`UTEKE_ALLOW_DIM_MISMATCH=1 uteke repair --reembed --force`) or switch backend.
 ```
 
-To migrate, run `uteke repair` after switching backends — it rebuilds the vector index from the SQLite source of truth using the new backend's embeddings. Because the dimension guard refuses to open a store whose vectors have another width than the new backend produces (the error says so and names this variable), set `UTEKE_ALLOW_DIM_MISMATCH=1` once to let `uteke repair` open the store with the new backend:
+To migrate, embed everything again with the new backend. The variable lets this one command open the store although the widths differ:
 
 ```bash
-UTEKE_ALLOW_DIM_MISMATCH=1 uteke repair
+UTEKE_ALLOW_DIM_MISMATCH=1 uteke repair --reembed --force
 ```
 
 ## Embed Fallback
 
 When the primary embedding backend fails (model not found, OOM, network error),
-uteke can transparently retry with a fallback endpoint. This is opt-in — if
+uteke can transparently retry with a fallback endpoint. This is opt-in: if
 unconfigured, no cloud calls are made.
 
 ```toml
@@ -188,11 +223,11 @@ model = ""                    # e.g. "text-embedding-3-small"
 | `endpoint_path` | `""` | Path appended to `base_url`. Empty = `/embeddings` |
 | `model` | `""` | Fallback embedding model |
 
-Fallback is **active** when all three of `api_key`, `base_url`, and `model` are non-empty. No `enabled` flag needed — empty fields mean inactive.
+Fallback is **active** when all three of `api_key`, `base_url`, and `model` are non-empty. No `enabled` flag needed: empty fields mean inactive.
 
 **Environment variables** take precedence: `UTEKE_EMBED_FALLBACK_API_KEY`, `UTEKE_EMBED_FALLBACK_BASE_URL`, `UTEKE_EMBED_FALLBACK_ENDPOINT_PATH`, `UTEKE_EMBED_FALLBACK_MODEL`.
 
-**Dimension validation** — if the fallback produces different dimensions than the primary, uteke rejects it at startup with a clear error. Both backends must produce vectors of the same dimensionality.
+**Dimension validation**: if the fallback produces different dimensions than the primary, uteke rejects it at startup with a clear error. Both backends must produce vectors of the same dimensionality.
 
 ## Fact Extraction
 
@@ -280,6 +315,29 @@ alone (it is retried, then marked failed after `max_attempts`) and the sessions 
 it still run; a 429 or a 5xx still stops the run. Keep `lease_minutes` above the time
 the longest session takes: every chunk is one request of up to two minutes.
 
+## Agent Hooks (`[hooks]`)
+
+Global file only. Read by `uteke hook-run`, the command the hooks of `uteke connect` run.
+
+```toml
+[hooks]
+prompt_recall = false   # opt-in: recall memories for every prompt, not only at session start
+```
+
+With `prompt_recall = true` the `UserPromptSubmit` hook (Claude Code and Codex; Cursor's prompt hook
+cannot add context) recalls for the text of each prompt and adds what matches to the context, in the same
+`<uteke-stored-data>` block as the session-start recall. It is deliberately small and quiet: `--strict`
+(confident vector matches only, so an unrelated prompt adds nothing), at most 5 memories and 1500
+characters, each memory once per session (the ids already shown are kept in
+`~/.codecora/uteke/hook-seen/`, files older than a week are removed), and no recall for a prompt under 12
+characters or a slash command. The query is the first 400 characters of the prompt.
+
+**Cost.** A prompt that needs a new query embedding takes about 3 to 4 seconds on a cold start (measured on
+2 cores, debug build: model load plus embedding), because each hook is a fresh process; an identical
+repeated query is 0.02 s from the embedding cache. A running `uteke-serve` removes the model load (the hook
+routes through it). Recall gives up after 8 seconds, short of the 10 seconds the agents allow the hook,
+logs it to `~/.codecora/uteke/hook.log` and lets the prompt through. This is why it is off by default.
+
 ## Recall Threshold
 
 The `[recall]`, `[tier]`, `[dream]`, `[lifecycle]`, `[embed_fallback]` and `[doc_similarity]` sections are read the same way by the CLI, `uteke-serve` and `uteke-mcp` (the global `uteke.toml`, then the project file with its untrusted keys stripped, then the `UTEKE_RECALL_*`, `UTEKE_GRAPH_*` and `UTEKE_EMBED_FALLBACK_*` variables). `uteke_recall` over MCP, and MCP over HTTP, use `[recall] min_score` / `min_score_strict` as the floor and `default_strategy` as the strategy when a call gives none, exactly like `POST /recall`. With no `[recall]` section the defaults equal the built-ins, so nothing changes.
@@ -324,7 +382,7 @@ graph_rerank_enabled = true   # master switch; false → graph acts like hybrid
 
 > **Score scale (since 0.17.x, #1223):** under the default fusion strategy a
 > recall score is rank-based (RRF contribution plus salience/recency boosts,
-> typically about 0.0 to 0.2), not a cosine similarity. That is why the default
+> at most about 0.05), not a cosine similarity. That is why the default
 > `min_score` is 0.0 on every surface. Set a threshold (config `min_score`,
 > `--min` or HTTP/MCP `min_score`) only when you know the score scale of the
 > active strategy. For benchmark evaluation pass `--min 0.0` explicitly.
@@ -350,8 +408,8 @@ graph_rerank_enabled = true   # master switch; false → graph acts like hybrid
 
 Dual-axis recall ranking boost. Applied **after** the RRF merge and recall cache lookup.
 
-- **Salience** — higher score for high-value memory types (decision > insight > fact > note). Per-type decay rates are hardcoded in `type_half_life_days()`.
-- **Recency** — exponential decay `exp(-age/τ)` where τ is a per-type time constant.
+- **Salience**: higher score for high-value memory types (decision > insight > fact > note). Per-type decay rates are hardcoded in `type_half_life_days()`.
+- **Recency**: exponential decay `exp(-age/τ)` where τ is a per-type time constant.
 
 Both boosts are on by default with weight 0.1. On the CLI, `--salience true` / `--recency true` switch to the configured weights below, and `--salience false` / `--recency false` turn a boost off. The `dream` cycle's `compact` phase can use these for smarter pruning.
 
@@ -378,6 +436,9 @@ Resolution order (highest priority first):
 | `UTEKE_PRIVACY_MODE` | `[privacy] mode` | `redact` | Secret filter mode: `redact`, `strict`, `off` |
 | `UTEKE_NAMESPACE` | `[store] namespace` | `default` | Default namespace (applied in CLI) |
 | `UTEKE_AUTH_TOKEN` | — | — | Server auth token (applied in server) |
+| `UTEKE_BASE_URL` | — | — | Cloud mode (#1791): route memory/room/doc commands to this remote endpoint instead of the local store |
+| `UTEKE_CLOUD_TOKEN` | — | — | Bearer token for the cloud-mode endpoint |
+| `UTEKE_STRICT` | — | unset | `1` makes an incomplete cloud setup fail instead of falling back to the local store |
 | `UTEKE_LOG_LEVEL` | `[logging] level` | `warn` | Log level (trace/debug/info/warn/error) |
 | `UTEKE_VECTOR_BACKEND` | `[vector] backend` | compiled-in default | Vector engine when both are compiled in: `usearch`, `vecq`. Ignored (with a warning) on single-engine builds or unknown values. Switching engines on an existing store auto-rebuilds the index from SQLite |
 | `UTEKE_SERVER_HOST` | `[server] host` | `127.0.0.1` | Server bind address |
@@ -433,18 +494,18 @@ namespace = "default"
 level = "info"
 ```
 
-No manual action needed — old config keys are automatically converted to the new sectioned format.
+No manual action needed: old config keys are automatically converted to the new sectioned format.
 
 ## Namespace Resolution
 
 Namespace is resolved in this order (highest priority first):
 
-1. **`--namespace flag`** — CLI flag (highest priority)
-2. **`UTEKE_NAMESPACE`** — Environment variable
-3. **`uteke.toml [store] namespace`** — Config file
-4. **`"default"`** — Built-in default
+1. **`--namespace flag`**: CLI flag (highest priority)
+2. **`UTEKE_NAMESPACE`**: Environment variable
+3. **`uteke.toml [store] namespace`**: Config file
+4. **`"default"`**: Built-in default
 
-Switch default namespace permanently with `uteke namespace switch <name>` — this updates the config file.
+Switch default namespace permanently with `uteke namespace switch <name>`; this updates the config file.
 
 ## Per-Project Config
 
@@ -472,6 +533,7 @@ A project directory can be an untrusted clone, so `.uteke/uteke.toml` is **not**
 - the whole `[lifecycle]`, `[dream]`, `[aging]` and `[maintenance]` sections: they set the thresholds of the cycles that deprecate or delete memories (`deprecated_ttl_days`, `max_deprecate_percent`, `soft_delete_only`, the aging age, the auto-dream switch), and a cloned repository must not choose them for your store
 - the whole `[server]` section (`enabled`, `host`, `port`, `auth_token`, `read_only_token`, `cors_origins`, `allowed_hosts`)
 - the whole `[rooms]` section (a cloned repository must not loosen the room id rule)
+- the whole `[hooks]` section (a cloned repository must not make your prompts query your store)
 
 Everything else (store path, namespace, logging, `[recall]` and `[tier]` tuning, ...) can be set per project. To trust a project file completely, set `UTEKE_TRUST_PROJECT_CONFIG=1`. The CLI and `uteke-serve` apply the same rules and the same per-key merge.
 
@@ -522,7 +584,7 @@ tombstone_preview = true   # false = a rejected-value tombstone keeps the hash o
 
 `tombstone_preview` (default `true`): `forget --reason wrong` keeps a 120-character preview and the reason with the tombstone, filtered like any other text (`redact` and `strict` both mask them; the forget is not refused). `false` keeps the hash only, so nothing of the forgotten text survives the prune or travels in `export --full`; the value is still refused ([CLI reference](cli-reference.md#uteke-forget)).
 
-`UTEKE_PRIVACY_MODE` overrides `mode`. An unknown mode or an invalid regex is logged and replaced by the default (`redact`) for that setting; the filter never turns itself off because of a typo. The filter covers the content, the tags, the strings inside the metadata and the `source` of `remember`, room remember, `update` and `import`, and the text written by room consolidation. Only the string values inside metadata are filtered, not its object keys. Importing a structural export (`uteke export --full`, restored by `uteke import`) puts a backup back as it was and does not filter; restore backups you trust.
+`UTEKE_PRIVACY_MODE` overrides `mode`. An unknown mode or an invalid regex is logged and replaced by the default (`redact`) for that setting; the filter never turns itself off because of a typo. The filter covers the content, the tags, the strings inside the metadata and the `source` of `remember`, room remember, `update` and `import`, and the text written by room consolidation. Documents pass it as well (#1880): slug (of a new document), title, content, tags and metadata of `doc create`, `doc update` and `import`; a masked document has `metadata.redacted` and `metadata.redactions`, without a timeline event. Documents stored by an earlier version are not rewritten, and the files of an indexed skill are stored as reviewed. Only the string values inside metadata are filtered, not its object keys. Importing a structural export (`uteke export --full`, restored by `uteke import`) puts a backup back as it was and does not filter; restore backups you trust.
 
 Over HTTP, `POST /remember` and `POST /room/remember` return `"redacted": true` when something was masked (the stored text then differs from the request). In `strict` mode a write that contains a secret is refused with `400`:
 
@@ -530,7 +592,7 @@ Over HTTP, `POST /remember` and `POST /room/remember` return `"redacted": true` 
 {"error": "secret_detected", "message": "...", "kinds": ["github-token"]}
 ```
 
-`PUT /memory` answers the same way when the new content, tags or metadata have a secret, and returns `redacted` when it masked one. `uteke_update` over MCP says so in its result. `POST /import` reports `redacted` (rows masked) and `rejected_secret` (rows skipped in strict mode, also counted in `skipped`).
+`PUT /memory` answers the same way when the new content, tags or metadata have a secret, and returns `redacted` when it masked one. `uteke_update` over MCP says so in its result. `POST /doc/create` and `POST /doc/update` refuse in the same way in `strict` mode; when they masked something, `metadata.redacted` of the document says so. `POST /import` reports `redacted` (rows masked, documents included) and `rejected_secret` (rows skipped in strict mode, also counted in `skipped`).
 
 ## CLI Flag Override
 
@@ -558,7 +620,7 @@ Logs are written to `~/.codecora/uteke/logs/uteke.log` with daily rotation:
 └── uteke.log.2026-05-28   # Two days ago
 ```
 
-Non-blocking async writer — logging never blocks memory operations. Rotated files are kept until manually deleted.
+Non-blocking async writer: logging never blocks memory operations. Rotated files are kept until manually deleted.
 
 ## Limits
 
@@ -602,12 +664,12 @@ MCP tools (see [MCP: read-only tokens](mcp.md#read-only-tokens)); an MCP write t
 returns a tool error instead of running.
 
 `GET /health` also answers without a token (for load balancers and uptime probes),
-but tokenless — or invalidly-authenticated — requests receive only `{"status":"ok"}`.
+but tokenless, or invalidly-authenticated, requests receive only `{"status":"ok"}`.
 Version, memory counts, and update info require a valid token (or auth disabled).
 
 ## Aging (#247)
 
-Controls automatic memory lifecycle management. Disabled by default — opt-in for long-running stores.
+Controls automatic memory lifecycle management. Disabled by default: opt-in for long-running stores.
 
 ```toml
 [aging]

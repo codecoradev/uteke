@@ -3,9 +3,9 @@
 use super::*;
 
 impl crate::Uteke {
-    /// The index half of [`Self::recall_at_time`]: a semantic recall to gather
-    /// candidates, post-filtered by [`memory_existed_at`]. It only sees what
-    /// the vector index holds, i.e. live memories.
+    /// The index half of [`Self::recall_at_time`]: a semantic recall of the
+    /// memories [`memory_existed_at`] keeps. It only sees what the vector index
+    /// holds, i.e. live memories.
     #[allow(clippy::too_many_arguments)]
     fn recall_at_time_index(
         &self,
@@ -18,47 +18,22 @@ impl crate::Uteke {
         entity_filter: Option<&str>,
         category_filter: Option<&str>,
     ) -> Result<Vec<SearchResult>, Error> {
-        // Retry loop: over-fetch with increasing multipliers to compensate
-        // for temporal filtering removing candidates. If post-filtering
-        // yields fewer than `limit` results, expand the search scope.
-        let mut multiplier = 3usize;
-        let mut attempt = 0;
-
-        loop {
-            let fetch_limit = (limit * multiplier).max(50);
-            let candidates = self.recall_inner(
-                query,
-                fetch_limit,
-                tags_filter,
-                namespace,
-                min_score,
-                entity_filter,
-                category_filter,
-                true,
-            )?;
-            let candidates_len = candidates.len();
-
-            let mut results: Vec<SearchResult> = candidates
-                .into_iter()
-                .filter(|r| memory_existed_at(&r.memory, point_in_time))
-                .collect();
-
-            // Stop if we have enough results or exhausted retry budget.
-            if results.len() >= limit || attempt >= 2 {
-                results.truncate(limit);
-                return Ok(results);
-            }
-
-            // If the fetch returned fewer candidates than fetch_limit, the
-            // index is exhausted — expanding the search scope won't help.
-            if candidates_len < fetch_limit {
-                results.truncate(limit);
-                return Ok(results);
-            }
-
-            attempt += 1;
-            multiplier *= 3;
-        }
+        // A larger pool than the limit, so that the hot boost can still lift a
+        // memory over it. The filter runs inside the index search, which
+        // widens until the pool is full.
+        let pool = limit.saturating_mul(3).max(50);
+        let mut results = self.recall_inner(
+            query,
+            pool,
+            tags_filter,
+            namespace,
+            min_score,
+            entity_filter,
+            category_filter,
+            |m| memory_existed_at(m, point_in_time),
+        )?;
+        results.truncate(limit);
+        Ok(results)
     }
 
     /// Recall the memories that existed at `point_in_time` (#1598), the
@@ -339,15 +314,14 @@ mod history_tests {
         old_ids
     }
 
-    /// The over-fetch loop asks for `limit * 3`, `* 9`, `* 27` rows (at least
-    /// 50 each) and no further. `recall_inner` returns at most the rows it was
-    /// asked for, so a newer row set larger than the first two windows hides
-    /// the older rows until the third pass, which must widen by x3 each time.
+    /// A set of newer rows larger than the first window hides the older ones
+    /// until a later pass. The filter runs inside the index search, so one
+    /// loop does the widening, up to [`crate::widen::index_cap`].
     #[test]
-    fn at_time_recall_widens_by_a_factor_of_three_per_pass() {
+    fn at_time_recall_looks_past_newer_rows() {
         let u = open_keyword();
-        // limit 10: windows 50, 90, 270. 100 newer rows fill the first two.
-        let old = hide_older_behind_newer(&u, 5, 100);
+        // limit 10 pools 50 rows, so the first window is 150.
+        let old = hide_older_behind_newer(&u, 5, 200);
         let hour_ago = Utc::now() - Duration::hours(1);
         let got = u
             .recall_at_time_index("quartz", 10, None, None, hour_ago, 0.0, None, None)
@@ -357,28 +331,17 @@ mod history_tests {
         assert_eq!(got, old);
     }
 
-    /// The loop is bounded to three passes: rows past the third window stay
-    /// unseen rather than the loop running until the index is exhausted.
+    /// Three loops around each other used to stop at 50 rows for limit 1 and
+    /// return nothing here (#1756).
     #[test]
-    fn at_time_recall_stops_after_three_passes() {
+    fn at_time_recall_with_a_small_limit_looks_as_far() {
         let u = open_keyword();
-        // limit 1: every window is 50 rows for three passes; a fourth would be
-        // 81 rows. 60 newer rows hide the single older one from all three.
-        let old = hide_older_behind_newer(&u, 1, 60);
-        assert_eq!(old.len(), 1);
-        // Precondition: the older row is past the 50-row window, inside 81.
-        let rank = |n: usize| {
-            let r = u
-                .recall_inner("quartz", n, None, None, 0.0, None, None, true)
-                .unwrap();
-            r.iter().any(|x| x.memory.id == old[0])
-        };
-        assert!(!rank(50) && rank(81), "fixture must straddle the windows");
+        let old = hide_older_behind_newer(&u, 1, 200);
         let hour_ago = Utc::now() - Duration::hours(1);
         let got = u
             .recall_at_time_index("quartz", 1, None, None, hour_ago, 0.0, None, None)
             .unwrap();
-        assert!(got.is_empty(), "{:?}", ids(&got));
+        assert_eq!(ids(&got), old);
     }
 
     #[test]
@@ -570,10 +533,8 @@ mod retired_filter_tests {
     }
     #[test]
     fn the_index_fetch_widens_when_the_first_window_holds_only_newer_memories() {
-        // limit 20 asks for max(20 * 3, 50) = 60 candidates: all 60 are newer
-        // than the point in time and are dropped. The next pass (20 * 9) reaches
-        // the 10 older memories. A window of limit + multiplier would stay at 50
-        // on every pass and return nothing.
+        // limit 20 pools 60 rows, so the first window is 180: all 200 newest are
+        // newer than the point in time and only a wider one reaches the others.
         let u = open_keyword();
         for i in 0..10 {
             u.remember(&format!("probe old{i}"), &[], None, None)
@@ -582,7 +543,7 @@ mod retired_filter_tests {
         std::thread::sleep(Duration::from_millis(50));
         let point_in_time = chrono::Utc::now();
         std::thread::sleep(Duration::from_millis(50));
-        for i in 0..60 {
+        for i in 0..200 {
             u.remember(&format!("probe probe probe probe new{i}"), &[], None, None)
                 .unwrap();
         }

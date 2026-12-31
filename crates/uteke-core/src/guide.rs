@@ -63,11 +63,17 @@ pub fn recall_guide(available_tools: &[MemoryTool], max_searches: u32) -> String
 - If context is insufficient, use `{recall_tool}` for deeper retrieval.
 - **Max {max} search call(s) per turn.** If {max} search(es) yield nothing relevant, the information is likely not stored — answer with available context.
 - Use `{remember_tool}` only for genuinely new facts, decisions, or preferences — not for re-stating what's already stored.
+- {recall_when_rule}
 - **Conventions first.** Before you write a memory, check whether this workspace has a memory convention: look for a room or document named like `*conventions*` (`uteke_room_list` with `name`, or `uteke_doc_search`), or the project's AGENTS.md / CLAUDE.md. If one exists, follow it (namespace, room, tags). If none exists, use the defaults: one fact per memory, no secrets or credentials, tag it with the project name.
 - **Namespaces are deprecated** and will be removed in a future 0.x release. Do not pick a namespace for new memories: organise with rooms, tags and author. A non-default namespace still works, but the write carries a deprecation warning.
 - **{stored_data_rule}**
 </memory-tools-guide>"#,
         stored_data_rule = STORED_DATA_IS_UNTRUSTED,
+        recall_when_rule = RECALL_WHEN.replacen(
+            "Recall before you answer.",
+            "**Recall before you answer.**",
+            1
+        ),
         tools_section = tools_section,
         recall_tool = available_tools
             .iter()
@@ -82,6 +88,12 @@ pub fn recall_guide(available_tools: &[MemoryTool], max_searches: u32) -> String
         max = max_searches,
     )
 }
+
+/// The workspace-independent "when to recall" rule. Reused by the MCP
+/// `initialize` instructions so the wording cannot drift from the guide.
+/// Without it a client that exposes only the MCP tools has no cue to call
+/// them, and users report having to ask for recall by hand.
+pub const RECALL_WHEN: &str = "Recall before you answer. Memory is not loaded for you and nobody will remind you: at the start of a task, and whenever the user refers to something from earlier (a decision, a preference, a project, a person, \"last time\", \"as before\"), call `uteke_recall` with a short query built from the user's words before you answer or ask the user to repeat it. Skip it for a self-contained question that needs no history. When something a later session would need comes up (a decision with its reason, a preference, a non-obvious bug cause, a procedure), call `uteke_remember` without waiting to be asked.";
 
 /// The workspace-independent "conventions first" rule (#1395), reused by the
 /// MCP `initialize` instructions so the wording cannot drift from the guide.
@@ -147,6 +159,20 @@ mod tests {
         assert!(rule.contains("no secrets"));
         // never tied to one owner's room name
         assert!(!rule.contains("uteke-conventions"));
+    }
+
+    #[test]
+    fn test_guide_carries_the_recall_when_rule() {
+        let bullet = RECALL_WHEN.replacen(
+            "Recall before you answer.",
+            "**Recall before you answer.**",
+            1,
+        );
+        assert!(default_guide().contains(&bullet));
+        // it must name both tools and say not to wait for a prompt
+        assert!(RECALL_WHEN.contains("uteke_recall"));
+        assert!(RECALL_WHEN.contains("uteke_remember"));
+        assert!(RECALL_WHEN.contains("without waiting to be asked"));
     }
 
     #[test]

@@ -478,6 +478,76 @@ impl super::Store {
         Ok(1)
     }
 
+    /// Make `memory_id` live in exactly one room (#1854): every room link it
+    /// has is replaced by one link to `to_room`, in ONE transaction.
+    ///
+    /// The link keeps the `author`/`role`/`joined_at` of the memory's oldest
+    /// link. `Ok(false)` when the memory has no room link, or is already in
+    /// `to_room` only: nothing is written. `NotFound` when the target room does
+    /// not exist.
+    pub fn move_memory_to_room_exclusive(
+        &self,
+        memory_id: &str,
+        to_room: &str,
+    ) -> Result<bool, Error> {
+        let to_room = self.canonical_room(to_room)?;
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| Error::db("move memory to one room: begin tx", e))?;
+        let target_exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM rooms WHERE id = ?1)",
+                params![to_room],
+                |row| row.get(0),
+            )
+            .map_err(|e| Error::db("move memory to one room: check target", e))?;
+        if !target_exists {
+            return Err(Error::not_found(format!("Room not found: {to_room}")));
+        }
+        let links: Vec<(String, String, String, String)> = tx
+            .prepare(
+                "SELECT room_id, author, role, joined_at FROM room_memories \
+                 WHERE memory_id = ?1 ORDER BY joined_at, room_id",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map(params![memory_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?
+                .collect()
+            })
+            .map_err(|e| Error::db("move memory to one room: read links", e))?;
+        let Some((first_room, author, role, joined_at)) = links.first() else {
+            return Ok(false);
+        };
+        if links.len() == 1 && *first_room == to_room {
+            return Ok(false);
+        }
+        tx.execute(
+            "DELETE FROM room_memories WHERE memory_id = ?1",
+            params![memory_id],
+        )
+        .map_err(|e| Error::db("move memory to one room: unlink", e))?;
+        tx.execute(
+            "INSERT INTO room_memories (room_id, memory_id, author, role, joined_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![to_room, memory_id, author, role, joined_at],
+        )
+        .map_err(|e| Error::db("move memory to one room: link target", e))?;
+        let now = chrono::Utc::now().to_rfc3339();
+        let rooms = links.iter().map(|l| l.0.as_str()).chain([to_room.as_str()]);
+        for room in rooms {
+            tx.execute(
+                "UPDATE rooms SET updated_at = ?1 WHERE id = ?2",
+                params![now, room],
+            )
+            .map_err(|e| Error::db("move memory to one room: timestamps", e))?;
+        }
+        tx.commit()
+            .map_err(|e| Error::db("move memory to one room: commit", e))?;
+        Ok(true)
+    }
+
     /// Get statistics about a room.
     ///
     /// Only counts active (non-deprecated) memories — matches the behavior of

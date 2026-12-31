@@ -178,6 +178,33 @@ impl Embedder for CachingEmbedder {
         Ok(embedding)
     }
 
+    /// Only the texts that are not cached reach the inner embedder, together.
+    fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, Error> {
+        let model_name = self.inner.identity();
+        let dims = self.inner.dims();
+        let mut vectors: Vec<Option<Vec<f32>>> = texts
+            .iter()
+            .map(|t| self.cache.lookup(&model_name, t, dims))
+            .collect();
+        let missing: Vec<usize> = (0..texts.len()).filter(|&i| vectors[i].is_none()).collect();
+        if !missing.is_empty() {
+            let batch: Vec<&str> = missing.iter().map(|&i| texts[i]).collect();
+            let fresh = self.inner.embed_batch(&batch)?;
+            if fresh.len() != batch.len() {
+                return Err(Error::embed_msg(format!(
+                    "embedder returned {} vectors for {} texts",
+                    fresh.len(),
+                    batch.len()
+                )));
+            }
+            for (i, vector) in missing.into_iter().zip(fresh) {
+                self.cache.store(&model_name, texts[i], &vector);
+                vectors[i] = Some(vector);
+            }
+        }
+        Ok(vectors.into_iter().flatten().collect())
+    }
+
     fn dims(&self) -> usize {
         self.inner.dims()
     }
@@ -190,8 +217,20 @@ impl Embedder for CachingEmbedder {
         self.inner.name()
     }
 
+    fn embed_primary(&self, text: &str) -> Result<Vec<f32>, Error> {
+        self.inner.embed_primary(text)
+    }
+
+    fn model_identity(&self) -> String {
+        self.inner.model_identity()
+    }
+
     fn identity(&self) -> String {
         self.inner.identity()
+    }
+
+    fn load(&self) -> Result<(), Error> {
+        self.inner.load()
     }
 
     fn caches_results(&self) -> bool {
@@ -212,13 +251,12 @@ fn serialize_embedding(embedding: &[f32]) -> Vec<u8> {
 
 /// Deserialize little-endian bytes back to Vec<f32>.
 fn deserialize_embedding(blob: &[u8]) -> Option<Vec<f32>> {
-    if blob.len() % 4 != 0 {
+    if !blob.len().is_multiple_of(4) {
         return None;
     }
     let mut result = Vec::with_capacity(blob.len() / 4);
-    for chunk in blob.chunks_exact(4) {
-        let bytes: [u8; 4] = chunk.try_into().ok()?;
-        result.push(f32::from_le_bytes(bytes));
+    for chunk in blob.as_chunks::<4>().0 {
+        result.push(f32::from_le_bytes(*chunk));
     }
     Some(result)
 }

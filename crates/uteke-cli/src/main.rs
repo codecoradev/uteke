@@ -102,6 +102,9 @@ fn main() {
             | Commands::HookRun { .. }
             | Commands::HookStatus
             | Commands::View { .. }
+    ) || matches!(
+        &cli.command,
+        Commands::Skill { command } if commands::cloud::skill_cloud::handles(command)
     );
     // Skip update check in subprocess/batch mode (e.g. benchmarks calling
     // `uteke recall` 1000× via subprocess). Env var set by benchmark scripts
@@ -167,8 +170,17 @@ fn main() {
             agent,
             dry_run,
             absolute_path,
+            cloud,
+            cloud_token_file,
         } => {
-            let result = connect::run_connect(agent, *dry_run, *absolute_path, cli.json);
+            let result = connect::run_connect(
+                agent,
+                *dry_run,
+                *absolute_path,
+                cli.json,
+                cloud.as_deref(),
+                cloud_token_file.as_deref(),
+            );
             if let Err(e) = result {
                 eprintln!("Error: {e}");
                 std::process::exit(1);
@@ -180,6 +192,13 @@ fn main() {
             if let Err(e) = result {
                 eprintln!("Error: {e}");
                 std::process::exit(1);
+            }
+            std::process::exit(0);
+        }
+        Commands::Skill { command } if commands::cloud::skill_cloud::handles(command) => {
+            // push and pull talk to Cloud only: no local store is opened.
+            if let Err(e) = commands::cloud::skill_cloud::run(&cli, command) {
+                exit::exit_with(exit::message_failure(&e));
             }
             std::process::exit(0);
         }
@@ -213,6 +232,44 @@ fn main() {
     // non-default namespace; stdout and --json output are untouched.
     if let Some(notice) = commands::namespace_write_notice(&cli, &config) {
         eprintln!("{notice}");
+    }
+
+    // Cloud mode (#1791): UTEKE_BASE_URL routes memory/room/doc commands to a
+    // remote endpoint. Checked before the local-server probe so an explicit
+    // remote target is never redirected to a local daemon, and --store (which
+    // names a local store) keeps the run local.
+    let cloud_target = match commands::cloud::resolve(cli.store.as_deref()) {
+        commands::cloud::CloudDecision::Cloud(target) => Some(target),
+        commands::cloud::CloudDecision::Local => None,
+        commands::cloud::CloudDecision::LocalWithWarning(warning) => {
+            eprintln!("{warning}");
+            None
+        }
+        commands::cloud::CloudDecision::StrictError(message) => {
+            exit::exit_with(exit::message_failure(&message));
+        }
+    };
+    if let Some(target) = &cloud_target {
+        // Local-by-design commands (`doctor`, the skill library writes) still
+        // run against the local store in cloud mode (#804 fase 2); everything
+        // else must route or fail loudly.
+        if commands::cloud::runs_locally(&cli.command) {
+            eprintln!(
+                "Cloud mode: '{}' runs against the local store.",
+                commands::cloud::cloud_command_name(&cli.command)
+            );
+        } else {
+            tracing::info!("Cloud mode: routing via {}", target.base_url);
+            match commands::cloud::run(&cli, target) {
+                Ok(()) => {
+                    if let Some(handle) = update_handle {
+                        let _ = handle.join();
+                    }
+                    return;
+                }
+                Err(e) => exit::exit_with(exit::message_failure(&e)),
+            }
+        }
     }
 
     // Check if uteke server is running — if so, route via HTTP for <50ms latency

@@ -37,6 +37,27 @@ The result is written to `results/perf-<sha7>[-tag]-<timestamp>.json`: a `manife
 |---|---|---|
 | `results/perf-aa75441-baseline-20261029T013121Z.json` | `aa75441` (develop, 2026-10-29) | Baseline for #1518 and #1522. `uteke-serve`, 2 vCPU: recall about 32 to 36 ops/s and remember about 13 to 16 ops/s at 1, 4 and 16 clients (throughput does not grow), while p50 latency grows with the client count: recall 20 ms, 85 ms, 301 ms. That is one request at a time behind the server's global lock. |
 
+## What a bulk write costs as the store grows (`bulk_write_bench`, #1888)
+
+`crates/uteke-core/src/bulk_write_bench.rs` writes 10,000 memories to a database file with 768-dimension vectors that take no time to make, so only the store's own work is timed. Raw output, before and after the fix: [`results/bulk-write-20261231.json`](results/bulk-write-20261231.json).
+
+| With 10,000 memories | Before | After |
+|---|---|---|
+| Duplicate check, per write | 12.2 ms | 0.5 ms |
+| Cosine links, per write | 13.4 ms | 1.8 ms |
+| One save of the whole index file | 189 ms | 189 ms |
+| `remember`, mean over writes 5,001 to 10,000 | 25.5 ms | 6.6 ms |
+| All 10,000 writes | 183 s | 54 s |
+
+What it says:
+
+- The two vector searches per write were not the cost: one takes about 0.5 ms. Both were followed by a query that checks which hits are live, and SQLite answered it from the `deprecated` index, so it read every live memory. It now goes through the primary key and takes 0.01 ms.
+- **Links stay part of each write.** Moving them to a pass after the import would save at most 1.8 ms per write, next to about 20 ms for the real embedding.
+- **The save interval stays at 64 writes or 2 seconds.** Saving is about 2.4 ms per write at this size, or roughly a tenth of a write with the real model. A longer interval saves part of that, but after a hard kill the index file stays behind the database until `uteke repair`, so it would widen that gap.
+- The save does grow with the store. At ten times this size it would be about 2 seconds each (extrapolated, not measured), and then saving only the changed part, or catching up at open, is worth building.
+
+One machine, one run per version: read the ratios, not the milliseconds.
+
 ## Where the time goes (`hot_path_bench`, #1522)
 
 `crates/uteke-core/src/hot_path_bench.rs` (ignored tests, release mode) times the Rust and SQLite hot paths with the deterministic keyword embedder, so a change of microseconds is visible. Run:
@@ -63,3 +84,28 @@ Against the end-to-end numbers (`remember` p50 about 23 ms and `recall` p50 abou
 - the cost that scales is the FTS5 part of hybrid and fusion recall on broad queries, which is a retrieval design question, not a micro-optimisation.
 
 None of them is worth a change on these numbers; the lever that moves throughput is the request lock (#1518).
+
+## How often the boosts reorder the top ten (`boost_reorder_bench`, #1886)
+
+LongMemEval imports each haystack in one batch, so every memory has the same write time and the recency boost is flat. `crates/uteke-core/src/boost_reorder_bench.rs` uses 1,000 synthetic memories with different write times, 40 queries and a known right order (more shared query words is a better match). The keyword embedder and a fixed clock make two runs identical. Raw output: [`results/boost-reorder-20261231.json`](results/boost-reorder-20261231.json).
+
+```bash
+UTEKE_BENCH_OUT=out.json cargo test -p uteke-core --lib boost_reorder_bench -- --ignored
+```
+
+Default `fusion` recall, memories written over 365 days, importance spread over 0 to 1, default weights (0.1 and 0.1):
+
+| Boost rule | nDCG@10 | Top-ten results replaced per query | Queries with another first result |
+|---|---|---|---|
+| none | 0.785 | | |
+| a share of the score (today, #1878) | 0.766 | 0.8 of 10 | 28% |
+| a fixed amount (before #1878) | 0.204 | 7.4 of 10 | 93% |
+| score divided by the best one, then a fixed amount | 0.756 | 1.1 of 10 | 30% |
+
+What it says:
+
+- The fixed amount was the defect: with it the `fusion` top ten was ordered by age and importance, not by relevance. #1878 removed that.
+- Dividing by the best score first, the other fix #1886 suggests, is not better in this setup: nDCG@10 differs by at most 0.013 between the two in all 18 runs. The rule stays as it is.
+- The boost still changes the order of nearly every top ten, mostly among close scores. Over a year of ages that costs `fusion` 0.01 to 0.02 nDCG@10; over 90 days it costs nothing here.
+
+Limits: the texts are synthetic and "relevant" means shared words. The benchmark compares rules; it says nothing about recall quality on real questions.

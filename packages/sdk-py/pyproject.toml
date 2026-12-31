@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uteke-sdk"
+version = "0.1.0"
+description = "Thin zero-dependency Python REST client for the Uteke Cloud API"
+requires-python = ">=3.11"
+# NO runtime dependencies — stdlib only (urllib.request).
+
+[tool.setuptools]
+packages = ["uteke_sdk"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

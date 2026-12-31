@@ -5,8 +5,9 @@
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tiny_http::{Method, TestRequest};
 use uteke_core::Uteke;
@@ -18,14 +19,24 @@ const DELAY: Duration = Duration::from_millis(150);
 const DIMS: usize = 64;
 
 /// A mock `/embeddings` endpoint: every request is answered after `DELAY`.
-fn mock_embedding_endpoint(seen: Arc<Mutex<Vec<String>>>) -> String {
+/// Tracks how many embeddings are in flight at once so tests can assert
+/// overlap structurally instead of racing a wall-clock deadline.
+fn mock_embedding_endpoint(
+    seen: Arc<Mutex<Vec<String>>>,
+    inflight: Arc<AtomicUsize>,
+    max_inflight: Arc<AtomicUsize>,
+) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
             let seen = Arc::clone(&seen);
+            let inflight = Arc::clone(&inflight);
+            let max_inflight = Arc::clone(&max_inflight);
             std::thread::spawn(move || {
+                let cur = inflight.fetch_add(1, Ordering::SeqCst) + 1;
+                max_inflight.fetch_max(cur, Ordering::SeqCst);
                 let mut buf = Vec::new();
                 let mut chunk = [0u8; 4096];
                 // Read the headers, then the body by Content-Length.
@@ -75,6 +86,7 @@ fn mock_embedding_endpoint(seen: Arc<Mutex<Vec<String>>>) -> String {
                     "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                     body.len()
                 );
+                inflight.fetch_sub(1, Ordering::SeqCst);
             });
         }
     });
@@ -84,6 +96,8 @@ fn mock_embedding_endpoint(seen: Arc<Mutex<Vec<String>>>) -> String {
 struct App {
     /// Every request body the embedding endpoint received.
     seen: Arc<Mutex<Vec<String>>>,
+    /// Highest number of embeddings served at the same time.
+    max_inflight: Arc<AtomicUsize>,
     uteke: Mutex<Uteke>,
     ctx: ReqCtx,
     _dir: std::path::PathBuf,
@@ -99,9 +113,15 @@ impl App {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
+        let inflight = Arc::new(AtomicUsize::new(0));
+        let max_inflight = Arc::new(AtomicUsize::new(0));
         let settings = uteke_core::EmbeddingSettings {
             api_key: "k".into(),
-            base_url: mock_embedding_endpoint(Arc::clone(&seen)),
+            base_url: mock_embedding_endpoint(
+                Arc::clone(&seen),
+                Arc::clone(&inflight),
+                Arc::clone(&max_inflight),
+            ),
             model: "m".into(),
             dims: DIMS,
             ..Default::default()
@@ -130,6 +150,7 @@ impl App {
         };
         Self {
             seen,
+            max_inflight,
             uteke: Mutex::new(uteke),
             ctx,
             _dir: dir,
@@ -168,7 +189,6 @@ fn concurrent_requests_overlap_their_embedding() {
     );
 
     let n = 6;
-    let started = Instant::now();
     std::thread::scope(|s| {
         for i in 0..n {
             let app = &app;
@@ -188,11 +208,16 @@ fn concurrent_requests_overlap_their_embedding() {
             });
         }
     });
-    let elapsed = started.elapsed();
-    // Serialised, six requests take at least six delays (900 ms).
+    // Serialised, six requests take at least six delays (900 ms) and never
+    // serve two embeddings at once. A wall-clock deadline races the
+    // scheduler on 2-core CI runners (flake 2026-12-03, run 47172478945),
+    // so the invariant is asserted structurally: while the warm-up handle
+    // lets requests overlap (#1518), at least two of the six embeddings
+    // must have been in flight together.
+    let max = app.max_inflight.load(Ordering::SeqCst);
     assert!(
-        elapsed < DELAY * (n as u32) * 6 / 10,
-        "the requests were serialised: {elapsed:?}"
+        max >= 2,
+        "the embeddings never overlapped (max in-flight: {max})"
     );
 }
 
