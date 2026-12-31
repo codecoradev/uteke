@@ -631,10 +631,11 @@ fn a_secret_in_a_retirement_reason_reaches_neither_the_row_nor_the_log() {
     }
 }
 
-/// #1881: after a hard delete no table of the store holds the memory's text.
-/// Every column of every table is read, so a table added later is covered.
+/// #1881: after a hard delete the database no longer holds the memory's text.
+/// A compacted copy of the whole database is read, so a table added later is
+/// covered.
 #[test]
-fn a_hard_deleted_memory_leaves_its_text_in_no_table() {
+fn a_hard_deleted_memory_leaves_its_text_nowhere_in_the_database() {
     let mut u = store(PrivacyMode::Redact);
     u.lifecycle_config.soft_delete_only = false;
     let marker = "zanzibarquokka";
@@ -650,56 +651,25 @@ fn a_hard_deleted_memory_leaves_its_text_in_no_table() {
         )
         .unwrap()
         .id;
-    let holders = |u: &Uteke| -> Vec<String> {
-        let conn = u.graph_store();
-        let mut stmt = conn
-            .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+    let dir = tempfile::tempdir().unwrap();
+    let held = |u: &Uteke, copy: &str| -> bool {
+        let copy = dir.path().join(copy);
+        u.graph_store()
+            .execute("VACUUM INTO ?1", [copy.to_str().unwrap()])
             .unwrap();
-        let tables: Vec<String> = stmt
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        tables
-            .into_iter()
-            .filter(|t| {
-                let mut stmt = conn.prepare(&format!("SELECT * FROM \"{t}\"")).unwrap();
-                let n = stmt.column_count();
-                let mut rows = stmt.query([]).unwrap();
-                while let Some(row) = rows.next().unwrap() {
-                    for i in 0..n {
-                        let bytes = match row.get_ref(i).unwrap() {
-                            rusqlite::types::ValueRef::Text(b)
-                            | rusqlite::types::ValueRef::Blob(b) => b,
-                            _ => continue,
-                        };
-                        if String::from_utf8_lossy(bytes).contains(marker) {
-                            return true;
-                        }
-                    }
-                }
-                false
-            })
-            .collect()
+        let bytes = std::fs::read(copy).unwrap();
+        bytes.windows(marker.len()).any(|w| w == marker.as_bytes())
     };
-    assert!(
-        holders(&u).contains(&"memories".to_string()),
-        "the check would be vacuous"
-    );
+    assert!(held(&u, "before.db"), "the check would be vacuous");
     assert_eq!(u.search(marker, 10, None, None).unwrap().len(), 1);
 
     u.forget(&id).unwrap();
     // FTS5 drops the words of a deleted row from its segment blobs when it
     // merges them, not at the delete; no query can reach them until then.
-    assert!(
-        holders(&u).iter().all(|t| t == "memories_fts_data"),
-        "{:?}",
-        holders(&u)
-    );
     u.graph_store()
         .execute_batch("INSERT INTO memories_fts(memories_fts) VALUES ('optimize');")
         .unwrap();
-    assert_eq!(holders(&u), Vec::<String>::new());
+    assert!(!held(&u, "after.db"));
     assert!(u.search(marker, 10, None, None).unwrap().is_empty());
     let recalled = u.recall(marker, 10, None, None, 0.0, None, None).unwrap();
     assert!(recalled.is_empty(), "{recalled:?}");
