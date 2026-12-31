@@ -94,7 +94,20 @@
   is regenerated. Writing stays out of the contract: `skill index`, `approve` and `record` are not routes.
 
 ### Fixed
+- **The same recall returns the same order every time (#1886)** - results with equal scores came out of a hash
+  map in random order, so one question could answer differently on each call, and at the limit even with other
+  results. Unified recall was hit most: its best memory and its best document always tie. Ties now go
+  to the memory before the document, to the vector match before the keyword match, to the lower slug among
+  documents and to the first link among related memories. This covers `hybrid`, `graph`, `fusion` and unified
+  recall, `--explain`, related memories, large rooms and document search.
+- **`--explain` lists what the recall lists** - with a tag filter it ranked the keyword matches after the filter
+  while the recall ranks them before it, and for `vector` and `fts5` it missed a memory that a boost lifts from
+  below the limit.
 
+- **A filtered recall no longer gives up early (#1756)** - the over-fetch loops of a recall now follow one policy
+  (`widen.rs`). Three cases find rows they used to miss: `strict` or `min_trust` together with an entity or category,
+  a small limit in a namespace or tag that few memories have, and a small limit with `at` behind many newer
+  memories. A recall that already filled its limit returns the same.
 - **A list in `SKILL.md` frontmatter is read (#1894)** - `allowed-tools:` followed by `- Read` lines was
   refused at the column of the key ("frontmatter line is not 'key: value'") and lost without a word when
   indented. Both forms are now the value of the key, joined with `, `. `uteke skill lint` warns
@@ -151,6 +164,10 @@
 - **Every measured number in the READMEs says where it is proven (#1889)** - a section with a benchmark, time or
   size carries a `true-at` stamp: the release or commit, and the file that proves it. CI fails without one. The
   "~3x smaller" of the vecq index had no proof in the repository and is now a test.
+- **What uteke does after a deletion or a correction, tested (#1882)** - `benchmarks/protocol/` runs four tests
+  of the Agent Memory Atlas in CI, with a presence check for every absence, and commits the result: 3 of 29 rows
+  pass. A plain `forget` or `supersede` does not stop the same text from coming back; `--reason wrong` does,
+  as a memory; a document that holds the text still returns it.
 - **The LongMemEval comparison chart and table are on the 470 answerable questions, with both metrics** -
   the README (English and Indonesian) chart, drawn by the new `benchmarks/longmemeval/scripts/make_comparison_chart.mjs`,
   shows any@5 and strict@5 for Uteke (98.3% / 87.9%), MemPalace raw (96.6% / 85.7%) and the BM25

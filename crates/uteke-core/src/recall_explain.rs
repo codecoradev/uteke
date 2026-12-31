@@ -170,7 +170,7 @@ impl Uteke {
                 let results = self.compute_recall(
                     RecallStrategy::Vector,
                     query,
-                    limit,
+                    boost_window,
                     tags_filter,
                     namespace,
                     0.0,
@@ -190,7 +190,7 @@ impl Uteke {
                 let results = self.compute_recall(
                     RecallStrategy::Fts5,
                     query,
-                    limit,
+                    boost_window,
                     tags_filter,
                     namespace,
                     0.0,
@@ -215,14 +215,17 @@ impl Uteke {
                     namespace,
                     0.0,
                 )?;
-                let fts_list: Vec<(Memory, f64)> = {
+                // Ranks count before the filter, as in recall_rrf.
+                let fts_list: Vec<(usize, Memory)> = {
                     let fts = match self.store.search_fts5(query, namespace, depth) {
                         Ok(r) if !r.is_empty() => r,
                         Ok(_) => self.store.search_fts5_tokens(query, namespace, depth)?,
                         Err(e) => return Err(e),
                     };
                     fts.into_iter()
-                        .filter(|(memory, _)| {
+                        .enumerate()
+                        .map(|(i, (memory, _))| (i + 1, memory))
+                        .filter(|(_, memory)| {
                             if let Some(ns) = namespace {
                                 if memory.namespace != ns {
                                     return false;
@@ -248,21 +251,19 @@ impl Uteke {
                     .collect();
                 let fts_rank: HashMap<String, usize> = fts_list
                     .iter()
-                    .enumerate()
-                    .map(|(i, (m, _))| (m.id.clone(), i + 1))
+                    .map(|(rank, m)| (m.id.clone(), *rank))
                     .collect();
 
                 // RRF merge — identical math to recall_rrf (k = 60).
                 let max_rrf = 2.0 / (FUSION_RRF_K + 1.0);
-                let mut rrf_scores: HashMap<String, f64> = HashMap::new();
-                for (id, r) in &vec_rank {
-                    *rrf_scores.entry(id.clone()).or_default() += 1.0 / (FUSION_RRF_K + *r as f64);
+                let mut rrf_scores = crate::rank_sum::RankSum::default();
+                for (i, sr) in vec_list.iter().enumerate() {
+                    rrf_scores.add(&sr.memory.id, 1.0 / (FUSION_RRF_K + i as f64 + 1.0));
                 }
-                for (id, r) in &fts_rank {
-                    *rrf_scores.entry(id.clone()).or_default() += 1.0 / (FUSION_RRF_K + *r as f64);
+                for (rank, m) in &fts_list {
+                    rrf_scores.add(&m.id, 1.0 / (FUSION_RRF_K + *rank as f64));
                 }
-                let mut scored: Vec<(String, f64)> = rrf_scores.into_iter().collect();
-                scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                let scored = rrf_scores.into_ranked();
 
                 // Payloads from the channel lists (first occurrence wins,
                 // vector channel first — same order as recall_rrf).
@@ -272,7 +273,7 @@ impl Uteke {
                         .entry(sr.memory.id.clone())
                         .or_insert_with(|| sr.memory.clone());
                 }
-                for (m, _) in &fts_list {
+                for (_, m) in &fts_list {
                     payloads.entry(m.id.clone()).or_insert_with(|| m.clone());
                 }
 

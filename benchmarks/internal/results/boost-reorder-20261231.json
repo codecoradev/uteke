@@ -1,0 +1,520 @@
+{
+  "config": {
+    "base_commit": "b4b6d252 (develop, 2026-12-31) plus the stable tie order of the same pull request",
+    "command": "UTEKE_BENCH_OUT=<file> cargo test -p uteke-core --lib boost_reorder_bench -- --ignored",
+    "embedder": "keyword-test-embedder",
+    "limit": 10,
+    "memories": 1000,
+    "queries": 40,
+    "recency_weight": 0.1,
+    "salience_weight": 0.1,
+    "seed": 1886,
+    "window": 56
+  },
+  "runs": [
+    {
+      "importance": "0.50",
+      "max_age_days": 0,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.7632,
+          "queries_with_another_first_result": 0.0,
+          "queries_with_another_order": 0.0,
+          "results_replaced_per_query": 0.0
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.7632
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.7632,
+          "queries_with_another_first_result": 0.0,
+          "queries_with_another_order": 0.0,
+          "results_replaced_per_query": 0.0
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.7632,
+          "queries_with_another_first_result": 0.0,
+          "queries_with_another_order": 0.0,
+          "results_replaced_per_query": 0.0
+        }
+      },
+      "strategy": "fusion"
+    },
+    {
+      "importance": "0.50",
+      "max_age_days": 0,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.859,
+          "queries_with_another_first_result": 0.0,
+          "queries_with_another_order": 0.0,
+          "results_replaced_per_query": 0.0
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.859
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.859,
+          "queries_with_another_first_result": 0.0,
+          "queries_with_another_order": 0.0,
+          "results_replaced_per_query": 0.0
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.859,
+          "queries_with_another_first_result": 0.0,
+          "queries_with_another_order": 0.0,
+          "results_replaced_per_query": 0.0
+        }
+      },
+      "strategy": "hybrid"
+    },
+    {
+      "importance": "0.50",
+      "max_age_days": 0,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.6668,
+          "queries_with_another_first_result": 0.0,
+          "queries_with_another_order": 0.0,
+          "results_replaced_per_query": 0.0
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.6668
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.6668,
+          "queries_with_another_first_result": 0.0,
+          "queries_with_another_order": 0.0,
+          "results_replaced_per_query": 0.0
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.6668,
+          "queries_with_another_first_result": 0.0,
+          "queries_with_another_order": 0.0,
+          "results_replaced_per_query": 0.0
+        }
+      },
+      "strategy": "vector"
+    },
+    {
+      "importance": "0.50",
+      "max_age_days": 90,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.3772,
+          "queries_with_another_first_result": 0.85,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 5.475
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.7632
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.7691,
+          "queries_with_another_first_result": 0.3,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.35
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.765,
+          "queries_with_another_first_result": 0.25,
+          "queries_with_another_order": 0.975,
+          "results_replaced_per_query": 0.25
+        }
+      },
+      "strategy": "fusion"
+    },
+    {
+      "importance": "0.50",
+      "max_age_days": 90,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.852,
+          "queries_with_another_first_result": 0.15,
+          "queries_with_another_order": 0.9,
+          "results_replaced_per_query": 0.45
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.859
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.8533,
+          "queries_with_another_first_result": 0.15,
+          "queries_with_another_order": 0.9,
+          "results_replaced_per_query": 0.425
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.8577,
+          "queries_with_another_first_result": 0.125,
+          "queries_with_another_order": 0.875,
+          "results_replaced_per_query": 0.2
+        }
+      },
+      "strategy": "hybrid"
+    },
+    {
+      "importance": "0.50",
+      "max_age_days": 90,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.6553,
+          "queries_with_another_first_result": 0.3,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 1.075
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.6668
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.6555,
+          "queries_with_another_first_result": 0.3,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 1.025
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.6553,
+          "queries_with_another_first_result": 0.3,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 1.025
+        }
+      },
+      "strategy": "vector"
+    },
+    {
+      "importance": "0.50",
+      "max_age_days": 365,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.1943,
+          "queries_with_another_first_result": 0.95,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 8.125
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.7632
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.7428,
+          "queries_with_another_first_result": 0.45,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.925
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.75,
+          "queries_with_another_first_result": 0.4,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.75
+        }
+      },
+      "strategy": "fusion"
+    },
+    {
+      "importance": "0.50",
+      "max_age_days": 365,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.847,
+          "queries_with_another_first_result": 0.225,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 1.15
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.859
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.8465,
+          "queries_with_another_first_result": 0.225,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 1.15
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.8542,
+          "queries_with_another_first_result": 0.225,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.6
+        }
+      },
+      "strategy": "hybrid"
+    },
+    {
+      "importance": "0.50",
+      "max_age_days": 365,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.6617,
+          "queries_with_another_first_result": 0.325,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 1.55
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.6668
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.6642,
+          "queries_with_another_first_result": 0.325,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 1.425
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.6653,
+          "queries_with_another_first_result": 0.3,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 1.2
+        }
+      },
+      "strategy": "vector"
+    },
+    {
+      "importance": "0.00-1.00",
+      "max_age_days": 0,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.3866,
+          "queries_with_another_first_result": 0.8,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 6.65
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.7853
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.7915,
+          "queries_with_another_first_result": 0.15,
+          "queries_with_another_order": 0.975,
+          "results_replaced_per_query": 0.575
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.7929,
+          "queries_with_another_first_result": 0.125,
+          "queries_with_another_order": 0.95,
+          "results_replaced_per_query": 0.4
+        }
+      },
+      "strategy": "fusion"
+    },
+    {
+      "importance": "0.00-1.00",
+      "max_age_days": 0,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.8967,
+          "queries_with_another_first_result": 0.2,
+          "queries_with_another_order": 0.95,
+          "results_replaced_per_query": 0.425
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.9033
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.8983,
+          "queries_with_another_first_result": 0.2,
+          "queries_with_another_order": 0.95,
+          "results_replaced_per_query": 0.4
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.902,
+          "queries_with_another_first_result": 0.175,
+          "queries_with_another_order": 0.85,
+          "results_replaced_per_query": 0.225
+        }
+      },
+      "strategy": "hybrid"
+    },
+    {
+      "importance": "0.00-1.00",
+      "max_age_days": 0,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.6522,
+          "queries_with_another_first_result": 0.25,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.8
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.6516
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.6522,
+          "queries_with_another_first_result": 0.25,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.775
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.6534,
+          "queries_with_another_first_result": 0.225,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.75
+        }
+      },
+      "strategy": "vector"
+    },
+    {
+      "importance": "0.00-1.00",
+      "max_age_days": 90,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.2688,
+          "queries_with_another_first_result": 0.9,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 6.95
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.7853
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.7847,
+          "queries_with_another_first_result": 0.125,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.75
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.7887,
+          "queries_with_another_first_result": 0.1,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.575
+        }
+      },
+      "strategy": "fusion"
+    },
+    {
+      "importance": "0.00-1.00",
+      "max_age_days": 90,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.9031,
+          "queries_with_another_first_result": 0.225,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.525
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.9033
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.9025,
+          "queries_with_another_first_result": 0.225,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.475
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.9016,
+          "queries_with_another_first_result": 0.175,
+          "queries_with_another_order": 0.975,
+          "results_replaced_per_query": 0.275
+        }
+      },
+      "strategy": "hybrid"
+    },
+    {
+      "importance": "0.00-1.00",
+      "max_age_days": 90,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.648,
+          "queries_with_another_first_result": 0.2,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.825
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.6516
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.6486,
+          "queries_with_another_first_result": 0.2,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.8
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.6488,
+          "queries_with_another_first_result": 0.2,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.75
+        }
+      },
+      "strategy": "vector"
+    },
+    {
+      "importance": "0.00-1.00",
+      "max_age_days": 365,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.2041,
+          "queries_with_another_first_result": 0.925,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 7.35
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.7853
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.7555,
+          "queries_with_another_first_result": 0.3,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 1.125
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.7659,
+          "queries_with_another_first_result": 0.275,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.775
+        }
+      },
+      "strategy": "fusion"
+    },
+    {
+      "importance": "0.00-1.00",
+      "max_age_days": 365,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.8676,
+          "queries_with_another_first_result": 0.25,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.8
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.9033
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.8687,
+          "queries_with_another_first_result": 0.25,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.8
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.8812,
+          "queries_with_another_first_result": 0.225,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.475
+        }
+      },
+      "strategy": "hybrid"
+    },
+    {
+      "importance": "0.00-1.00",
+      "max_age_days": 365,
+      "rules": {
+        "fixed_amount": {
+          "ndcg_at_10": 0.6344,
+          "queries_with_another_first_result": 0.325,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 1.05
+        },
+        "no_boost": {
+          "ndcg_at_10": 0.6516
+        },
+        "normalised_plus_fixed": {
+          "ndcg_at_10": 0.6407,
+          "queries_with_another_first_result": 0.275,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.85
+        },
+        "share_of_score": {
+          "ndcg_at_10": 0.6432,
+          "queries_with_another_first_result": 0.275,
+          "queries_with_another_order": 1.0,
+          "results_replaced_per_query": 0.75
+        }
+      },
+      "strategy": "vector"
+    }
+  ]
+}

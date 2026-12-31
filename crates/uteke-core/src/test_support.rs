@@ -5,6 +5,9 @@
 
 use std::sync::{Arc, Mutex};
 
+/// For the protocol harness, which checks what the embedding cache keeps (#1882).
+pub use crate::embed::{CachingEmbedder, EmbeddingCache};
+
 /// The bag-of-words vector of `text`, hashed into 64 dimensions: texts sharing
 /// words get similar vectors, so recall can run without the ONNX model.
 fn keyword_vector(text: &str) -> Vec<f32> {
