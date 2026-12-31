@@ -132,6 +132,7 @@ pub mod tombstone;
 mod types;
 pub mod update_check;
 pub mod update_exec;
+pub(crate) mod widen;
 
 pub use chunker::{
     CodeChunk, TextChunk, chunk_code, chunk_markdown, chunk_markdown_embed_aware, detect_language,
@@ -2749,12 +2750,10 @@ impl Uteke {
         // entity_filter and category_filter are not natively supported by
         // recall_hybrid, so we apply them as post-filters here (#900 cora review).
         //
-        // Over-fetch when post-filtering to compensate for rows that will be
-        // discarded by entity/category filters (CodeCora alert). A 3× multiplier
-        // is a pragmatic heuristic — it covers most selective filters without
-        // excessive DB load for small result sets.
+        // One larger window makes up for the rows they discard (see `widen`
+        // for why there is no second pass).
         let fetch_limit = if entity_filter.is_some() || category_filter.is_some() {
-            (limit.saturating_mul(3)).max(limit + 10)
+            widen::first_window(limit)
         } else {
             limit
         };

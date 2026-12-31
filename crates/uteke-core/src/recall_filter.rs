@@ -13,9 +13,9 @@ use crate::Uteke;
 use crate::error::Error;
 use crate::memory::types::{SearchResult, UnifiedSearchResult};
 use crate::provenance::TrustTier;
+use crate::widen::{Pass, widen};
 
-/// Largest candidate window [`ResultFilter::fetch`] asks a strategy for.
-pub const MAX_WINDOW: usize = 1000;
+pub use crate::widen::MAX_WINDOW;
 
 /// The filters a recall request carries next to its ranking parameters.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -62,46 +62,31 @@ impl ResultFilter {
     /// Run `fetch(window)` and keep the rows `keep` accepts, up to `limit`.
     ///
     /// With no active filter this is exactly `fetch(limit)`. Otherwise the
-    /// window starts at three times the limit and grows fourfold while the
-    /// strategy keeps returning a full window but too few rows pass, up to
-    /// [`MAX_WINDOW`] candidates. A pass that keeps nothing goes straight to
-    /// [`MAX_WINDOW`], so a query no hit satisfies costs two passes, not five.
+    /// window grows as [`crate::widen`] says, up to [`MAX_WINDOW`] candidates.
+    /// `fetch` reports whether it ran out of candidates: a short list alone
+    /// does not say so when `fetch` filters too.
     ///
     /// A recall counts what it returns (access count, hot boost). The widened
     /// passes return candidates that are then discarded, so they run with the
     /// touch held, and only the rows finally returned are touched, once.
     /// `id_of` names the memory behind a row (`None` for a document).
-    pub fn fetch<T>(
+    pub(crate) fn fetch<T>(
         &self,
         uteke: &Uteke,
         limit: usize,
-        mut fetch: impl FnMut(usize) -> Result<Vec<T>, Error>,
+        mut fetch: impl FnMut(usize) -> Result<Pass<T>, Error>,
         keep: impl Fn(&Self, &T) -> bool,
         id_of: impl Fn(&T) -> Option<&str>,
     ) -> Result<Vec<T>, Error> {
         if self.is_noop() {
-            return fetch(limit);
+            return Ok(fetch(limit)?.kept);
         }
         let _hold = TouchHold::new(uteke);
-        let mut window = limit.saturating_mul(3).max(limit + 10).min(MAX_WINDOW);
-        let kept = loop {
-            let raw = fetch(window)?;
-            let exhausted = raw.len() < window;
-            let mut kept: Vec<T> = raw.into_iter().filter(|r| keep(self, r)).collect();
-            if kept.len() >= limit || exhausted || window >= MAX_WINDOW {
-                kept.truncate(limit);
-                break kept;
-            }
-            // A first pass that keeps nothing says the query is off-topic for
-            // the filter: widen once, straight to the largest window, instead
-            // of re-running the strategy at 4x each time (#1671). The rows
-            // that finally pass are the same, the first `limit` of them.
-            window = if kept.is_empty() {
-                MAX_WINDOW
-            } else {
-                window.saturating_mul(4).min(MAX_WINDOW)
-            };
-        };
+        let kept = widen(limit, MAX_WINDOW, |window| {
+            let mut pass = fetch(window)?;
+            pass.kept.retain(|r| keep(self, r));
+            Ok(pass)
+        })?;
         drop(_hold);
         let ids: Vec<&str> = kept.iter().filter_map(&id_of).collect();
         uteke.touch_ids(&ids);
@@ -150,7 +135,7 @@ mod tests {
                 5,
                 |n| {
                     asked.push(n);
-                    Ok((0..n).collect::<Vec<usize>>())
+                    Ok(Pass::full((0..n).collect::<Vec<usize>>(), n))
                 },
                 |_, _| false,
                 |_| None,
@@ -172,7 +157,7 @@ mod tests {
                 2,
                 |n| {
                     asked.push(n);
-                    Ok((0..n).collect::<Vec<usize>>())
+                    Ok(Pass::full((0..n).collect::<Vec<usize>>(), n))
                 },
                 |_, r| r % 20 == 0,
                 |_| None,
@@ -192,7 +177,7 @@ mod tests {
                 5,
                 |n| {
                     asked.push(n);
-                    Ok((0..7usize.min(n)).collect::<Vec<usize>>())
+                    Ok(Pass::full((0..7usize.min(n)).collect::<Vec<usize>>(), n))
                 },
                 |_, r| *r == 3,
                 |_| None,
@@ -212,7 +197,7 @@ mod tests {
                 10,
                 |n| {
                     asked.push(n);
-                    Ok((0..n).collect())
+                    Ok(Pass::full((0..n).collect(), n))
                 },
                 |_, _| false,
                 |_| None,
@@ -232,7 +217,7 @@ mod tests {
                 5,
                 |n| {
                     asked.push(n);
-                    Ok((0..n).collect())
+                    Ok(Pass::full((0..n).collect(), n))
                 },
                 |_, _| false,
                 |_| None,
@@ -254,7 +239,7 @@ mod tests {
                 5,
                 |n| {
                     asked.push(n);
-                    Ok((0..n).collect::<Vec<usize>>())
+                    Ok(Pass::full((0..n).collect::<Vec<usize>>(), n))
                 },
                 |_, r| *r == 500 || *r == 700,
                 |_| None,
@@ -274,7 +259,7 @@ mod tests {
                 5,
                 |n| {
                     asked.push(n);
-                    Ok((0..n).collect::<Vec<usize>>())
+                    Ok(Pass::full((0..n).collect::<Vec<usize>>(), n))
                 },
                 |_, r| r % 10 == 0,
                 |_| None,
