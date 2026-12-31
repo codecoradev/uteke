@@ -1,0 +1,86 @@
+//! The privacy filter over MCP (#1464): masked writes say so, strict mode is a
+//! tool error that starts with `secret_detected` and names kinds, not values.
+
+use super::*;
+use uteke_core::Uteke;
+use uteke_core::privacy::{PrivacyConfig, PrivacyMode};
+
+fn store(mode: PrivacyMode) -> Uteke {
+    let mut u = Uteke::open_with_backend(":memory:", None).expect("open without embedder");
+    u.set_privacy_config(PrivacyConfig {
+        mode,
+        allowlist: Vec::new(),
+        ..Default::default()
+    });
+    u
+}
+
+fn token() -> String {
+    format!("{}{}", "ghp_", "aB3dE5gH7jK9mN1pQ3rS5tU7vW9xY1zA3bC5")
+}
+
+fn text(r: &ToolResult) -> String {
+    match &r.content[0] {
+        McpContent::Text { text, .. } => text.clone(),
+    }
+}
+
+#[test]
+fn remember_says_when_a_secret_was_masked() {
+    let u = store(PrivacyMode::Redact);
+    let r = exec_remember(
+        &u,
+        &serde_json::json!({"content": format!("key {}", token())}),
+    )
+    .unwrap();
+    let t = text(&r);
+    assert!(
+        t.contains("Secrets masked") && t.contains("github-token x1"),
+        "{t}"
+    );
+    assert!(!t.contains("aB3dE5gH7jK9"), "{t}");
+
+    let clean = exec_remember(&u, &serde_json::json!({"content": "nothing secret"})).unwrap();
+    assert!(!text(&clean).contains("Secrets masked"));
+}
+
+#[test]
+fn update_says_when_a_secret_was_masked() {
+    let u = store(PrivacyMode::Redact);
+    let ok = exec_remember(&u, &serde_json::json!({"content": "plain"})).unwrap();
+    let id = text(&ok).rsplit(' ').next().unwrap().trim().to_string();
+    let r = exec_update(&u, &serde_json::json!({"id": id, "tags": [token()]})).unwrap();
+    let t = text(&r);
+    assert!(
+        t.contains("Secrets masked") && t.contains("github-token x1"),
+        "{t}"
+    );
+    let r = exec_update(&u, &serde_json::json!({"id": id, "importance": 0.9})).unwrap();
+    assert!(!text(&r).contains("Secrets masked"));
+}
+
+#[test]
+fn strict_mode_is_a_secret_detected_tool_error_for_remember_and_update() {
+    let u = store(PrivacyMode::Strict);
+    let err = exec_remember(
+        &u,
+        &serde_json::json!({"content": format!("key {}", token())}),
+    )
+    .err()
+    .expect("strict rejects");
+    assert!(err.starts_with("secret_detected:"), "{err}");
+    assert!(
+        err.contains("github-token") && !err.contains("aB3dE5gH7jK9"),
+        "{err}"
+    );
+
+    let ok = exec_remember(&u, &serde_json::json!({"content": "plain"})).unwrap();
+    let id = text(&ok).rsplit(' ').next().unwrap().trim().to_string();
+    let err = exec_update(
+        &u,
+        &serde_json::json!({"id": id, "content": format!("now {}", token())}),
+    )
+    .err()
+    .expect("strict rejects the update");
+    assert!(err.starts_with("secret_detected:"), "{err}");
+}
