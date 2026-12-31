@@ -31,7 +31,7 @@ The approval is the trust anchor a client checks before loading a skill: the pac
 
 ## Sync with Uteke Cloud
 
-> ⚠️ **Version marker:** `uteke skill push`, `pull`, `outdated`, `update` and `rollback` ship with v0.24.3, which is **not released yet**. On v0.24.2 they answer "unrecognized subcommand". This section describes `develop`; it will say "requires v0.24.3" once the tag is cut.
+> ⚠️ **Version marker:** `uteke skill push`, `pull`, `outdated`, `update` and `rollback` require v0.25.0 (on v0.24.2 they answer "unrecognized subcommand").
 
 Push and pull move skill packages between this machine and the shared registry on Uteke Cloud. Both commands talk to the remote named by the cloud-mode environment pair and **never open the local store** (`--store` makes no difference):
 
