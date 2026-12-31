@@ -83,9 +83,13 @@ if UTEKE_GIT_REF:
     # from the binary and versioned identically to official releases.
     # build-essential: cargo needs a native linker (cc) on the base image.
     image = image.apt_install("build-essential", "pkg-config").run_commands(
-        "curl -sL https://github.com/codecoradev/uteke/releases/download/"
+        # Releases stopped shipping the -legacy- asset (404 since v0.24.x);
+        # fall back to the standard x86_64 asset. Both bundle libonnxruntime*.
+        "{ curl -fsSL https://github.com/codecoradev/uteke/releases/download/"
         f"{UTEKE_VERSION}/uteke-x86_64-unknown-linux-gnu-legacy-{UTEKE_VERSION}.tar.gz"
-        " | tar xz -C /tmp && "
+        " || curl -fsSL https://github.com/codecoradev/uteke/releases/download/"
+        f"{UTEKE_VERSION}/uteke-x86_64-unknown-linux-gnu-{UTEKE_VERSION}.tar.gz"
+        "; } | tar xz -C /tmp && "
         "cp /tmp/libonnxruntime* /usr/local/bin/ && "
         "curl -sL https://github.com/codecoradev/uteke/archive/" + UTEKE_GIT_REF + ".tar.gz | tar xz -C /tmp && "
         "cd /tmp/uteke-*/ && "
@@ -98,8 +102,12 @@ if UTEKE_GIT_REF:
 else:
     # uteke release bundle: binary + libonnxruntime colocated (exe-dir lookup).
     image = image.run_commands(
-        f"curl -sL https://github.com/codecoradev/uteke/releases/download/{UTEKE_VERSION}/"
-        f"uteke-x86_64-unknown-linux-gnu-legacy-{UTEKE_VERSION}.tar.gz | tar xz -C /tmp && "
+        # Same legacy-asset fallback as the UTEKE_GIT_REF path above.
+        "{ curl -fsSL https://github.com/codecoradev/uteke/releases/download/"
+        f"{UTEKE_VERSION}/uteke-x86_64-unknown-linux-gnu-legacy-{UTEKE_VERSION}.tar.gz"
+        " || curl -fsSL https://github.com/codecoradev/uteke/releases/download/"
+        f"{UTEKE_VERSION}/uteke-x86_64-unknown-linux-gnu-{UTEKE_VERSION}.tar.gz"
+        "; } | tar xz -C /tmp && "
         "cp /tmp/uteke /usr/local/bin/uteke && cp /tmp/libonnxruntime* /usr/local/bin/ && "
         "chmod +x /usr/local/bin/uteke && uteke --version"
     )
