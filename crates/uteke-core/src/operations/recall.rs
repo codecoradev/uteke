@@ -1,6 +1,12 @@
 //! Recall and search: vector, hybrid, FTS5 and fusion strategies, boosts, the context recall.
 
 use super::*;
+use crate::widen::{Pass, index_cap, widen};
+
+/// Keeps every memory but the deprecated ones (#748).
+fn is_live(memory: &Memory) -> bool {
+    !memory.deprecated
+}
 
 impl crate::Uteke {
     #[allow(clippy::too_many_arguments)]
@@ -28,7 +34,7 @@ impl crate::Uteke {
             min_score,
             entity_filter,
             category_filter,
-            false,
+            is_live,
         )?;
         self.touch_recalled(&results);
         Ok(results)
@@ -56,8 +62,8 @@ impl crate::Uteke {
         self.store.touch_recall_batch(&ids).ok();
     }
 
-    /// Same as `recall` but optionally keeps deprecated memories so temporal
-    /// filters (#1086) can decide their fate based on `deprecated_at`.
+    /// Same as `recall`, with the caller saying which memories count: the live
+    /// ones ([`is_live`]), or those of a point in time (#1086).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn recall_inner(
         &self,
@@ -68,31 +74,27 @@ impl crate::Uteke {
         min_score: f32,
         entity_filter: Option<&str>,
         category_filter: Option<&str>,
-        include_deprecated: bool,
+        keep: impl Fn(&crate::memory::types::Memory) -> bool,
     ) -> Result<Vec<SearchResult>, Error> {
         // Embed query outside any lock — CPU-intensive (~50ms), no shared state needed.
         // Only the embedder Mutex is held here, allowing concurrent index reads.
         let query_embedding = self.embed(query)?;
         // Embedder lock dropped here — other threads can embed or recall concurrently.
 
-        // Search usearch index with retry: if post-filtering removes too many
-        // results, increase k and try again (up to 3 attempts).
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+
         // RwLock read lock — multiple concurrent recalls can search simultaneously.
         let index = self
             .index
             .read()
             .map_err(|_| Error::lock("index read lock during recall"))?;
         let index_len = index.len();
-        let mut results = Vec::new();
-        let mut attempt = 0;
-        let mut multiplier = 3usize;
-
-        while results.len() < limit && attempt < 3 {
-            let k = (limit * multiplier).min(index_len).max(1);
-            let ef = (limit * multiplier * 4).max(50);
-            let candidates = index.search(&query_embedding, k, ef);
-
-            results.clear();
+        let mut results = widen(limit, index_cap(limit), |window| {
+            let k = window.min(index_len).max(1);
+            let candidates = index.search(&query_embedding, k, (window * 4).max(50));
+            let mut kept = Vec::new();
 
             // Batch-fetch all candidate memories in one query (eliminates N+1).
             let candidate_ids: Vec<&str> = candidates.iter().map(|(id, _)| id.as_str()).collect();
@@ -101,7 +103,7 @@ impl crate::Uteke {
                 fetched.iter().map(|m| (m.id.as_str(), m)).collect();
 
             for (memory_id, distance) in &candidates {
-                if results.len() >= limit {
+                if kept.len() >= limit {
                     break;
                 }
 
@@ -151,16 +153,14 @@ impl crate::Uteke {
                     }
                 }
 
-                // Filter deprecated memories (#748) — unless the caller
-                // needs them for point-in-time filtering (#1086).
-                if memory.deprecated && !include_deprecated {
+                if !keep(memory) {
                     continue;
                 }
 
                 let score = cosine_distance_to_similarity(*distance);
                 let boosted_score = self.hot_boosted(memory, score);
 
-                results.push(SearchResult {
+                kept.push(SearchResult {
                     memory: (*memory).clone(),
                     score: boosted_score,
                     // Raw cosine of the vector leg: `score` may carry the hot boost.
@@ -169,15 +169,11 @@ impl crate::Uteke {
                 });
             }
 
-            // If we have enough results or searched the entire index, stop
-            if results.len() >= limit || k >= index_len {
-                break;
-            }
-
-            // Increase search scope for next attempt
-            attempt += 1;
-            multiplier *= 3;
-        }
+            Ok(Pass {
+                kept,
+                exhausted: k >= index_len,
+            })
+        })?;
 
         // Sort by score descending
         results.sort_by(|a, b| {
@@ -313,7 +309,7 @@ impl crate::Uteke {
                 0.0,
                 None,
                 None,
-                false,
+                is_live,
             ),
             RecallStrategy::Fts5 => {
                 self.recall_fts5_only(query, boost_window, tags_filter, namespace, 0.0)
@@ -483,7 +479,7 @@ impl crate::Uteke {
                     min_score,
                     None,
                     None,
-                    false,
+                    is_live,
                 );
             }
         };
@@ -570,7 +566,7 @@ impl crate::Uteke {
             0.0,
             None,
             None,
-            false,
+            is_live,
         ) {
             Ok(r) => r,
             Err(e) => {
@@ -590,8 +586,7 @@ impl crate::Uteke {
         };
 
         // RRF merge
-        let mut rrf_scores: std::collections::HashMap<String, f64> =
-            std::collections::HashMap::new();
+        let mut rrf_scores = crate::rank_sum::RankSum::default();
         let mut memories: std::collections::HashMap<String, Memory> =
             std::collections::HashMap::new();
 
@@ -605,7 +600,7 @@ impl crate::Uteke {
         // Score vector results by rank
         for (rank, sr) in vector_results.iter().enumerate() {
             let rrf = 1.0 / (RRF_K as f64 + rank as f64 + 1.0);
-            *rrf_scores.entry(sr.memory.id.clone()).or_default() += rrf;
+            rrf_scores.add(&sr.memory.id, rrf);
             memories
                 .entry(sr.memory.id.clone())
                 .or_insert_with(|| sr.memory.clone());
@@ -628,7 +623,7 @@ impl crate::Uteke {
                 }
             }
             let rrf = 1.0 / (RRF_K as f64 + rank as f64 + 1.0);
-            *rrf_scores.entry(memory.id.clone()).or_default() += rrf;
+            rrf_scores.add(&memory.id, rrf);
             memories
                 .entry(memory.id.clone())
                 .or_insert_with(|| memory.clone());
@@ -643,8 +638,7 @@ impl crate::Uteke {
         // #719: Jaccard token reranking boost (post-RRF, additive).
         // Measures query-content token overlap as an orthogonal signal
         // to BM25 (IDF-weighted) and vector cosine (semantic).
-        let mut scored: Vec<(String, f64)> = rrf_scores.into_iter().collect();
-        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        let scored = rrf_scores.into_ranked();
 
         let mut results: Vec<SearchResult> = scored
             .into_iter()

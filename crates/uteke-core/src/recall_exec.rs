@@ -14,6 +14,7 @@
 use crate::memory::types::{SearchResult, SearchType};
 use crate::pack_mode::ContextPack;
 use crate::recall_explain::ExplainedRecall;
+use crate::widen::{MAX_WINDOW, Pass, first_window};
 use crate::{Error, RecallRequest, UnifiedSearchResult, Uteke};
 
 /// The `[recall]` values a request falls back to.
@@ -177,6 +178,7 @@ impl Uteke {
                             strategy,
                             min_score,
                         )
+                        .map(|rows| Pass::full(rows, n))
                     },
                     |f, e| f.keep_memory(&e.result),
                     |e| Some(e.result.memory.id.as_str()),
@@ -215,6 +217,7 @@ impl Uteke {
                         req.enrich,
                         strategy,
                     )
+                    .map(|rows| Pass::full(rows, n))
                 },
                 |f, r| f.keep_unified(r),
                 |r| r.memory_id.as_deref(),
@@ -260,6 +263,7 @@ impl Uteke {
                         req.enrich,
                         strategy,
                     )
+                    .map(|rows| Pass::full(rows, n))
                 },
                 |f, r| f.keep_unified(r),
                 |r| r.memory_id.as_deref(),
@@ -276,16 +280,16 @@ impl Uteke {
 
         // Memory-only recall (#1034): routed through recall_hybrid so the
         // resolved strategy applies. recall_hybrid has no native
-        // entity/category support, so they are post-filters with a 3x
-        // over-fetch (as in recall_unified_memories).
+        // entity/category support, so they are post-filters over one larger
+        // window (as in recall_unified_memories).
         let needs_post_filter =
             entity_filter.is_some() || category_filter.is_some() || req.where_eq.is_some();
         let mut results = filter.fetch(
             self,
             limit,
             |n| {
-                let fetch_limit = if needs_post_filter {
-                    n.saturating_mul(3).max(n + 10)
+                let window = if needs_post_filter {
+                    first_window(n)
                 } else {
                     n
                 };
@@ -293,11 +297,7 @@ impl Uteke {
                     // Time travel: the strategy does not apply to point-in-time recall.
                     self.recall_at_time(
                         &req.query,
-                        if req.where_eq.is_some() {
-                            fetch_limit
-                        } else {
-                            n
-                        },
+                        window,
                         tags_filter,
                         namespace,
                         pit,
@@ -308,7 +308,7 @@ impl Uteke {
                 } else if let Some(depth) = req.related_depth {
                     self.recall_related(
                         &req.query,
-                        fetch_limit,
+                        window,
                         tags_filter,
                         namespace,
                         min_score,
@@ -317,13 +317,14 @@ impl Uteke {
                 } else {
                     self.recall_hybrid(
                         &req.query,
-                        fetch_limit,
+                        window,
                         tags_filter,
                         namespace,
                         strategy,
                         min_score,
                     )?
                 };
+                let exhausted = found.len() < window;
                 if needs_post_filter {
                     // `recall_at_time` takes entity/category itself.
                     let by_metadata = point_in_time.is_none();
@@ -343,7 +344,10 @@ impl Uteke {
                     });
                     found.truncate(n);
                 }
-                Ok(found)
+                Ok(Pass {
+                    kept: found,
+                    exhausted,
+                })
             },
             |f, r| f.keep_memory(r),
             |r| Some(r.memory.id.as_str()),
@@ -414,7 +418,7 @@ impl Uteke {
         // same bounded candidate window the non-paged paths use and cut the
         // page afterwards; a set beyond the window ends at the window edge
         // (documented in the API docs).
-        let fetch_limit = crate::recall_filter::MAX_WINDOW;
+        let fetch_limit = MAX_WINDOW;
         let search_type = req
             .search_type()
             .map_err(|e| Error::Validation(e.to_string()))?;
@@ -436,6 +440,7 @@ impl Uteke {
                     req.enrich,
                     strategy,
                 )
+                .map(|rows| Pass::full(rows, n))
             },
             |f, r| f.keep_unified(r),
             |r| r.memory_id.as_deref(),

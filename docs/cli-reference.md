@@ -1591,9 +1591,28 @@ uteke skill pull deploy-check --dir ~/.claude/skills
 
 **push** reads each skill package, checks its `SKILL.md` with the rules of `skill lint`, and uploads it. Cloud answers with the package hash it computed; it has to equal the hash computed here (the same `sha256:` package hash `skill index` shows), otherwise the command fails and says so. A push always creates a **draft** version: an admin approves it in Cloud, and agents keep using the approved version until then. A package Cloud already holds (as the version in force or as a draft waiting for review) is reported `unchanged` and not uploaded again. Cloud stores text files only, so a package with a binary file is refused with the file's path. A skill that fails the lint, or a directory that cannot be read, does not stop the others: the command reports each and exits with an error when any failed.
 
-**pull** downloads the files of the **approved** version of one skill, checks that their package hash equals the approved hash Cloud reports, and only then writes `<dir>/<slug>` (default: the current directory). A hash that does not match, a skill without an approved version, or a path in the manifest that would leave the directory writes nothing. An existing `<dir>/<slug>` is replaced only with `--force`, and only when it holds a `SKILL.md`. The files are staged next to the target and moved into place, so a failure leaves no half-written skill.
+**pull** downloads the files of the **approved** version of one skill, checks that their package hash equals the approved hash Cloud reports, and only then writes `<dir>/<slug>` (default: the current directory). A hash that does not match, a skill without an approved version, or a path in the manifest that would leave the directory writes nothing. An existing `<dir>/<slug>` is replaced only with `--force`, and only when it holds a `SKILL.md`; the replaced version is kept for `skill rollback`. A directory that already holds the approved files (a zip unpacked by hand, for example) is recorded and left as it is. The files are staged next to the target and moved into place, so a failure leaves no half-written skill.
 
-`POST /skill/upload` and `POST /skill/file`, which these commands use, are served by Uteke Cloud only (LAB); the read routes `skill search`, `list`, `show` and `similar` are the CORE part of the library.
+### `uteke skill outdated` / `uteke skill update` / `uteke skill rollback`
+
+`skill pull` records what it installed in `<dir>/.uteke-skills.json`: the package hash and version of each skill. These commands work on that list, so they only touch skills that `skill pull` installed. The first two talk to Uteke Cloud like `skill pull`; `rollback` works offline.
+
+```bash
+uteke skill outdated --dir ~/.claude/skills            # what is behind, changes nothing
+uteke skill update --all --dir ~/.claude/skills        # install every newer approved version
+uteke skill update deploy-check --dry-run --dir ~/.claude/skills
+uteke skill rollback deploy-check --dir ~/.claude/skills
+```
+
+**outdated** shows each skill as `current`, `outdated` (with the old and the new version), `replaced` (another skill took its place in Cloud, with its name) or `missing` (no approved version), and marks the ones whose files were edited here or are not on disk. With `--json` it prints the same as data. It exits with 0 whether or not there are updates.
+
+**update** takes slugs or `--all`. Each outdated skill is downloaded, checked against the approved hash and moved into place as `skill pull` does. A skill that was edited here is refused unless `--force` is given; the others are still updated, and the command exits with an error when any was refused or failed. A replaced skill is reported and not switched, because the new one has another name.
+
+**rollback** swaps the installed files with the version that the last `skill update` or `skill pull --force` replaced, your own edits included. One earlier version is kept per skill, in `<dir>/.uteke-previous`, which carries its own `.gitignore` and which `skill index` and `skill push` skip. Running `rollback` again swaps back.
+
+`outdated` and `update` need a Cloud that serves `POST /skill/updates`; an older one answers 404 and the commands say so.
+
+`POST /skill/upload`, `POST /skill/file` and `POST /skill/updates`, which these commands use, are served by Uteke Cloud only (LAB); the read routes `skill search`, `list`, `show` and `similar` are the CORE part of the library.
 
 ## Graph API (#408, #542)
 
