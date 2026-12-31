@@ -70,14 +70,18 @@
   start costs about 3 to 4 seconds per new prompt (0.02 s for a repeated one; a running `uteke-serve` removes
   the model load). Works without `[capture]`.
 - **Cloud mode (#1791)**: with `UTEKE_BASE_URL` (and `UTEKE_CLOUD_TOKEN`) set, the CLI routes
-  memory, room and document commands to a remote endpoint (the API base, `https://uteke.app/api/v2` for
-  Uteke Cloud, or any server speaking the same CORE wire) instead of the local store. Routed: `remember` (also `--room`),
+  memory, room and document commands to a remote endpoint (`https://uteke.app/api/v2` for Uteke Cloud, or your own
+  `uteke-serve`; the address works with or without `/api/v2`) instead of the local store. Routed: `remember` (also `--room`),
   `recall`, `search`, `list`, `get`, `stats`, `forget`, `room` (all subcommands except
   `consolidate`), and `doc` `create`/`get`/`list`/`children`/`search`/`delete`. Not routed
   commands refuse with a message instead of silently hitting the local store (#1439 lesson);
   `--store` keeps a run local; a missing token warns and falls back (or fails under
-  `UTEKE_STRICT=1`); refused requests always fail the command. Verified end-to-end against a
-  live API server.
+  `UTEKE_STRICT=1`); refused requests always fail the command. Uteke Cloud answers some routes
+  under another method and in another shape than `uteke-serve`: the CLI reads both. An option
+  Cloud does not have (`recall --type doc`, `--tags` or `--explain`, `list --at`, `doc children`
+  and a few more, listed in the configuration guide) is refused with a message, and a plain
+  `recall` says on stderr that documents were not searched. Verified end-to-end against
+  `uteke-serve` and a live Cloud server.
 - **`uteke skill push` and `uteke skill pull` (contract Amendment 5)**: `push <dir>` lints the skill
   packages under a directory and uploads them to Uteke Cloud as drafts, failing when Cloud's package
   hash differs from the local one and skipping a package Cloud already holds; `pull <slug>` downloads

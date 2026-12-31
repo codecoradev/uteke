@@ -46,7 +46,7 @@ pub(crate) fn handles(command: &SkillCommands) -> bool {
     )
 }
 
-/// The remote's base URL, trailing slash removed. Both variables are
+/// The remote's API base. Both variables are
 /// required: without a remote there is nothing to do.
 fn remote() -> Result<String, String> {
     let base = env(BASE_URL_ENV).ok_or_else(|| {
@@ -61,7 +61,7 @@ fn remote() -> Result<String, String> {
             "{TOKEN_ENV} is not set: the remote would refuse the request. Set it to your key."
         ));
     }
-    Ok(base.trim_end_matches('/').to_string())
+    Ok(super::cloud_wire::api_base(&base))
 }
 
 pub(crate) fn run(cli: &Cli, command: &SkillCommands) -> Result<(), String> {

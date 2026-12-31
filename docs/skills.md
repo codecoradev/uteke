@@ -63,14 +63,14 @@ Pull records the hash of what it installed, so an update knows when you edited a
 1. **Push** always creates a **draft** version on Cloud.
 2. An **administrator approves** the draft in Cloud. Nothing changes for agents until then: they keep using the approved version in force.
 3. Approval puts the new version **in force** and thereby supersedes the previous approved version; the old version stays in the version history.
-4. `uteke skill list --status draft` (local) and `skill show` let you see what is current, and `uteke skill approve` records local approvals with the same hash discipline.
+4. `uteke skill list --status draft` (the local library, or with `UTEKE_BASE_URL` set the versions waiting for review in Cloud) and `skill show` let you see what is current, and `uteke skill approve` records local approvals with the same hash discipline.
 
 There is no CLI command to delete a skill from Cloud; removal and retention are governed by the Uteke Cloud privacy notice.
 
 ## What cloud mode sends, and how to delete it
 
 ::: warning What cloud mode sends — and how to delete it
-With `UTEKE_BASE_URL` set, the payload of every routed command goes to that endpoint and is stored there instead of your local store: the text you `remember`, the query text of `recall`/`search`, document content (`doc create`), and skill packages (`skill push`). Unrouted commands (`dream`, `graph`, `doctor`, `import`) are **refused** while cloud mode is active — unset `UTEKE_BASE_URL` (or pass `--store`) to run them locally. Keep the `[privacy]` secret filter on (default `redact` — `mode = "off"` stores secrets verbatim) when you route to a remote store. Cloud-stored content is deleted with the same routed commands: `uteke forget` for memories, `doc delete` for documents. Retention and account-level deletion are governed by the Uteke Cloud privacy notice.
+With `UTEKE_BASE_URL` set, the payload of every routed command goes to that endpoint and is stored there instead of your local store: the text you `remember`, the query text of `recall`/`search`, document content (`doc create`), and skill packages (`skill push`). Unrouted commands (`dream`, `graph`, `import`) are **refused** while cloud mode is active — unset `UTEKE_BASE_URL` (or pass `--store`) to run them locally. Keep the `[privacy]` secret filter on (default `redact` — `mode = "off"` stores secrets verbatim) when you route to a remote store. Cloud-stored content is deleted with the same routed commands: `uteke forget` for memories, `doc delete` for documents. Retention and account-level deletion are governed by the Uteke Cloud privacy notice.
 :::
 
 ## Point hook agents at the cloud
