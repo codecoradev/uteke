@@ -879,9 +879,54 @@ pub enum SkillCommands {
         /// Directory to put <slug> in (default: the current directory)
         #[arg(long, default_value = ".")]
         dir: String,
-        /// Replace <dir>/<slug> when it already holds a skill
+        /// Replace <dir>/<slug> when it already holds a skill (the old one is kept for
+        /// `skill rollback`)
         #[arg(long)]
         force: bool,
+    },
+    /// Show which pulled skills have a newer approved version
+    ///
+    /// Compares every skill `skill pull` installed in <dir> with Uteke Cloud:
+    /// current, outdated, replaced by another skill, or no longer approved.
+    /// Also says which ones were edited here. Changes nothing. Talks to the
+    /// remote in UTEKE_BASE_URL with the key in UTEKE_CLOUD_TOKEN.
+    Outdated {
+        /// Directory the skills were pulled into (default: the current directory)
+        #[arg(long, default_value = ".")]
+        dir: String,
+    },
+    /// Update pulled skills to their approved version
+    ///
+    /// Downloads and checks each outdated skill as `skill pull` does. A skill
+    /// edited here is refused without --force. The version an update replaces
+    /// is kept for `skill rollback`.
+    Update {
+        /// Skill slugs (or --all)
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        slugs: Vec<String>,
+        /// Every skill pulled into <dir>
+        #[arg(long)]
+        all: bool,
+        /// Directory the skills were pulled into (default: the current directory)
+        #[arg(long, default_value = ".")]
+        dir: String,
+        /// Also replace skills that were edited here
+        #[arg(long)]
+        force: bool,
+        /// Report what would be updated, change nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Go back to the version of a skill that the last update replaced
+    ///
+    /// Swaps the installed files with the ones kept by `skill update` or
+    /// `skill pull --force`; running it again swaps back. Works offline.
+    Rollback {
+        /// Skill slug
+        slug: String,
+        /// Directory the skill was pulled into (default: the current directory)
+        #[arg(long, default_value = ".")]
+        dir: String,
     },
 }
 

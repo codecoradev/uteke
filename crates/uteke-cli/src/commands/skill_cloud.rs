@@ -31,20 +31,27 @@ use super::{BASE_URL_ENV, TOKEN_ENV, build_client, env, parse_json_value};
 use crate::cli::{Cli, SkillCommands};
 use crate::output;
 
-/// Whether the command is one of the two that talk to Cloud.
+#[path = "skill_install.rs"]
+mod install;
+
+/// Whether the command moves skill packages and needs no local store.
 pub(crate) fn handles(command: &SkillCommands) -> bool {
     matches!(
         command,
-        SkillCommands::Push { .. } | SkillCommands::Pull { .. }
+        SkillCommands::Push { .. }
+            | SkillCommands::Pull { .. }
+            | SkillCommands::Outdated { .. }
+            | SkillCommands::Update { .. }
+            | SkillCommands::Rollback { .. }
     )
 }
 
 /// The remote's base URL, trailing slash removed. Both variables are
-/// required: a push or pull without a remote has nothing to do.
+/// required: without a remote there is nothing to do.
 fn remote() -> Result<String, String> {
     let base = env(BASE_URL_ENV).ok_or_else(|| {
         format!(
-            "{BASE_URL_ENV} is not set: `skill push` and `skill pull` talk to Uteke Cloud. \
+            "{BASE_URL_ENV} is not set: this command talks to Uteke Cloud. \
              Set it to the API base (for Uteke Cloud, https://uteke.app/api/v2) and set \
              {TOKEN_ENV} to your key."
         )
@@ -58,6 +65,10 @@ fn remote() -> Result<String, String> {
 }
 
 pub(crate) fn run(cli: &Cli, command: &SkillCommands) -> Result<(), String> {
+    // The only one that is local: it swaps two directories.
+    if let SkillCommands::Rollback { slug, dir } = command {
+        return install::rollback(cli, slug, Path::new(dir));
+    }
     let base = remote()?;
     let client = build_client()?;
     match command {
@@ -65,6 +76,25 @@ pub(crate) fn run(cli: &Cli, command: &SkillCommands) -> Result<(), String> {
         SkillCommands::Pull { slug, dir, force } => {
             pull(cli, &client, &base, slug, Path::new(dir), *force)
         }
+        SkillCommands::Outdated { dir } => install::outdated(cli, &client, &base, Path::new(dir)),
+        SkillCommands::Update {
+            slugs,
+            all,
+            dir,
+            force,
+            dry_run,
+        } => install::update(
+            cli,
+            &client,
+            &base,
+            Path::new(dir),
+            &install::UpdateOptions {
+                slugs,
+                all: *all,
+                force: *force,
+                dry_run: *dry_run,
+            },
+        ),
         _ => Err("not a Cloud skill command".to_string()),
     }
 }
@@ -307,8 +337,14 @@ fn verify(files: &[PackageFile], approved_hash: &str) -> Result<(), String> {
 /// and are moved into place, so a failure half way leaves no half-written
 /// skill. An existing `target` is replaced only with `force`, and only when it
 /// looks like a skill (it holds a `SKILL.md`) or is empty; it is kept aside until
-/// the new one is in place and put back if the move fails.
-fn write_package(target: &Path, files: &[PackageFile], force: bool) -> Result<(), String> {
+/// the new one is in place and put back if the move fails. After that it moves
+/// to `keep`, in place of what is there, or is deleted without one.
+fn write_package(
+    target: &Path,
+    files: &[PackageFile],
+    force: bool,
+    keep: Option<&Path>,
+) -> Result<(), String> {
     let parent = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -376,34 +412,47 @@ fn write_package(target: &Path, files: &[PackageFile], force: bool) -> Result<()
             target.display()
         ));
     }
-    if let Some(b) = backup {
-        let _ = fs::remove_dir_all(b);
+    match (backup, keep) {
+        (Some(b), Some(keep)) => {
+            let _ = fs::remove_dir_all(keep);
+            fs::rename(&b, keep).map_err(|e| {
+                format!(
+                    "the new version is in place, but the one it replaced stayed in {}: {e}",
+                    b.display()
+                )
+            })
+        }
+        (Some(b), None) => {
+            let _ = fs::remove_dir_all(b);
+            Ok(())
+        }
+        (None, _) => Ok(()),
     }
-    Ok(())
 }
 
-fn pull(
-    cli: &Cli,
+/// `POST {base}{path}` with a JSON body.
+fn post(
+    client: &reqwest::blocking::Client,
+    base: &str,
+    path: &str,
+    body: &Value,
+) -> Result<Value, String> {
+    let resp = client
+        .post(format!("{base}{path}"))
+        .json(body)
+        .send()
+        .map_err(|e| format!("Cloud error: {e}"))?;
+    parse_json_value(resp)
+}
+
+/// The approved version of `slug`: its package hash, its version number and
+/// its files, whose hash was checked against the approved one.
+fn fetch_approved(
     client: &reqwest::blocking::Client,
     base: &str,
     slug: &str,
-    dir: &Path,
-    force: bool,
-) -> Result<(), String> {
-    if !is_valid_slug(slug) {
-        return Err(format!(
-            "'{slug}' is not a skill slug (lower-case letters, digits and single hyphens)"
-        ));
-    }
-    let post = |path: &str, body: Value| -> Result<Value, String> {
-        let resp = client
-            .post(format!("{base}{path}"))
-            .json(&body)
-            .send()
-            .map_err(|e| format!("Cloud error: {e}"))?;
-        parse_json_value(resp)
-    };
-    let detail = post("/skill/show", json!({"slug": slug}))?;
+) -> Result<(String, Option<i64>, Vec<PackageFile>), String> {
+    let detail = post(client, base, "/skill/show", &json!({"slug": slug}))?;
     let approved = detail["approved_hash"].as_str().ok_or_else(|| {
         format!(
             "{slug} has no approved version: an admin approves a pushed draft in Cloud before \
@@ -431,7 +480,12 @@ fn pull(
             .as_str()
             .ok_or("a file in the manifest has no path")?;
         safe_rel_path(path)?;
-        let file = post("/skill/file", json!({"slug": slug, "path": path}))?;
+        let file = post(
+            client,
+            base,
+            "/skill/file",
+            &json!({"slug": slug, "path": path}),
+        )?;
         let text = file["content"]
             .as_str()
             .ok_or_else(|| format!("{path}: the answer carries no content"))?;
@@ -441,18 +495,44 @@ fn pull(
         });
     }
     verify(&files, approved)?;
+    Ok((
+        approved.to_string(),
+        detail["current"]["version"].as_i64(),
+        files,
+    ))
+}
+
+fn pull(
+    cli: &Cli,
+    client: &reqwest::blocking::Client,
+    base: &str,
+    slug: &str,
+    dir: &Path,
+    force: bool,
+) -> Result<(), String> {
+    if !is_valid_slug(slug) {
+        return Err(format!(
+            "'{slug}' is not a skill slug (lower-case letters, digits and single hyphens)"
+        ));
+    }
+    let (now, files, written) = install::install(client, base, dir, slug, force)?;
+    let hash = now.hash.as_deref().unwrap_or_default();
     let target = dir.join(slug);
-    write_package(&target, &files, force)?;
     if cli.json {
         output::print_json(&json!({
-            "slug": slug, "hash": approved, "files": files.len(),
-            "path": target.display().to_string(),
+            "slug": slug, "hash": hash, "version": now.version, "files": files,
+            "path": target.display().to_string(), "written": written,
         }));
+    } else if written {
+        println!(
+            "Pulled {slug}@{} ({files} file(s)) into {}",
+            install::short(hash),
+            target.display()
+        );
     } else {
         println!(
-            "Pulled {slug}@{} ({} file(s)) into {}",
-            output::char_prefix(uteke_core::skill_package::hash_hex(approved), 12),
-            files.len(),
+            "{slug}@{} is already in {}",
+            install::short(hash),
             target.display()
         );
     }
@@ -463,7 +543,7 @@ fn pull(
 mod tests {
     use super::*;
 
-    fn pf(path: &str, text: &str) -> PackageFile {
+    pub(super) fn pf(path: &str, text: &str) -> PackageFile {
         PackageFile {
             path: path.to_string(),
             bytes: text.as_bytes().to_vec(),
@@ -538,7 +618,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let files = vec![pf("SKILL.md", "a"), pf("references/x.md", "b")];
         let target = root.path().join("deploy");
-        write_package(&target, &files, false).unwrap();
+        write_package(&target, &files, false, None).unwrap();
         // The directory round trips to the same package hash.
         let back = read_package(&target).unwrap();
         assert_eq!(back.hash, package_hash(&files));
@@ -556,10 +636,10 @@ mod tests {
         let target = root.path().join("deploy");
         fs::create_dir_all(&target).unwrap();
         fs::write(target.join("SKILL.md"), "old").unwrap();
-        let err = write_package(&target, &[pf("SKILL.md", "new")], false).unwrap_err();
+        let err = write_package(&target, &[pf("SKILL.md", "new")], false, None).unwrap_err();
         assert!(err.contains("--force"), "{err}");
         assert_eq!(fs::read_to_string(target.join("SKILL.md")).unwrap(), "old");
-        write_package(&target, &[pf("SKILL.md", "new")], true).unwrap();
+        write_package(&target, &[pf("SKILL.md", "new")], true, None).unwrap();
         assert_eq!(fs::read_to_string(target.join("SKILL.md")).unwrap(), "new");
         // The old skill was kept aside only while the swap ran: nothing is left.
         let left: Vec<_> = fs::read_dir(root.path())
@@ -575,7 +655,7 @@ mod tests {
         let target = root.path().join("deploy");
         fs::create_dir_all(&target).unwrap();
         fs::write(target.join("notes.txt"), "mine").unwrap();
-        let err = write_package(&target, &[pf("SKILL.md", "new")], true).unwrap_err();
+        let err = write_package(&target, &[pf("SKILL.md", "new")], true, None).unwrap_err();
         assert!(err.contains("not a skill directory"), "{err}");
         assert_eq!(
             fs::read_to_string(target.join("notes.txt")).unwrap(),
@@ -585,7 +665,7 @@ mod tests {
 
     /// A one-thread HTTP server answering each request with `answer(path,
     /// body)`; returns its base URL. Lives until the process ends.
-    fn mock_cloud(answer: impl Fn(&str, Value) -> Value + Send + 'static) -> String {
+    pub(super) fn mock_cloud(answer: impl Fn(&str, Value) -> Value + Send + 'static) -> String {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -631,11 +711,11 @@ mod tests {
         base
     }
 
-    fn client() -> reqwest::blocking::Client {
+    pub(super) fn client() -> reqwest::blocking::Client {
         reqwest::blocking::Client::new()
     }
 
-    fn cli() -> Cli {
+    pub(super) fn cli() -> Cli {
         use clap::Parser;
         Cli::parse_from(["uteke", "--json", "skill", "list"])
     }

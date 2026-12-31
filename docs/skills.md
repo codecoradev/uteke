@@ -31,7 +31,7 @@ The approval is the trust anchor a client checks before loading a skill: the pac
 
 ## Sync with Uteke Cloud
 
-> ⚠️ **Version marker:** `uteke skill push` and `uteke skill pull` ship with v0.24.3, which is **not released yet**. On v0.24.2 they answer "unrecognized subcommand". This section describes `develop`; it will say "requires v0.24.3" once the tag is cut.
+> ⚠️ **Version marker:** `uteke skill push`, `pull`, `outdated`, `update` and `rollback` ship with v0.24.3, which is **not released yet**. On v0.24.2 they answer "unrecognized subcommand". This section describes `develop`; it will say "requires v0.24.3" once the tag is cut.
 
 Push and pull move skill packages between this machine and the shared registry on Uteke Cloud. Both commands talk to the remote named by the cloud-mode environment pair and **never open the local store** (`--store` makes no difference):
 
@@ -47,6 +47,16 @@ uteke skill pull deploy-check --dir ~/.claude/skills
 **push** lints each package, uploads it, and checks that the package hash Cloud computes equals the one computed locally; a package Cloud already holds (in force or waiting for review) is reported `unchanged` instead of uploaded again.
 
 **pull** downloads the **approved** version of one skill, re-checks the package hash, and only then writes the directory: the files are staged next to the target and moved into place, so a failure never leaves a half-written skill. An existing skill directory is replaced only with `--force`.
+
+### Keep pulled skills up to date
+
+```bash
+uteke skill outdated --dir ~/.claude/skills               # what is behind
+uteke skill update --all --dir ~/.claude/skills           # install the newer approved versions
+uteke skill rollback deploy-check --dir ~/.claude/skills  # back to the version before
+```
+
+Pull records the hash of what it installed, so an update knows when you edited a skill here and refuses to replace it without `--force`. The version an update replaces is kept, one per skill, and `rollback` brings it back without a connection. Details: [the CLI reference](/cli-reference#uteke-skill-outdated-uteke-skill-update-uteke-skill-rollback).
 
 ### Lifecycle: draft → approval → in force
 
