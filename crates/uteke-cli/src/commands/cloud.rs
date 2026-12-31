@@ -45,6 +45,7 @@ pub(crate) mod skill_cloud;
 
 #[path = "cloud_wire.rs"]
 mod wire;
+pub(crate) use wire::root as remote_root;
 
 pub(crate) struct CloudTarget {
     pub(crate) base_url: String,
@@ -191,18 +192,33 @@ fn parse_json_value(resp: reqwest::blocking::Response) -> Result<serde_json::Val
         let body = resp.text().unwrap_or_default();
         return Err(format!("Cloud returned {status}: {body}"));
     }
-    resp.json().map_err(|e| format!("Parse error: {e}"))
+    let data: serde_json::Value = resp.json().map_err(|e| format!("Parse error: {e}"))?;
+    // What the remote says about its own answer (keyword matches only) has no
+    // place in the parsed shapes.
+    if let Some(warning) = data["warning"]
+        .as_str()
+        .and_then(uteke_core::namespace_deprecation::strip_deprecation)
+    {
+        eprintln!("Warning: {warning}");
+    }
+    Ok(data)
 }
 
 fn parse_response<T: serde::de::DeserializeOwned>(
     resp: reqwest::blocking::Response,
 ) -> Result<T, String> {
-    let status = resp.status();
-    if !status.is_success() {
-        let body = resp.text().unwrap_or_default();
-        return Err(format!("Cloud returned {status}: {body}"));
-    }
-    resp.json().map_err(|e| format!("Parse error: {e}"))
+    from_wire(parse_json_value(resp)?)
+}
+
+/// The most hits Uteke Cloud returns for one recall.
+const CLOUD_RECALL_MAX: usize = 100;
+
+/// The names of the flags that were given.
+fn given<const N: usize>(flags: [(bool, &'static str); N]) -> Vec<&'static str> {
+    flags
+        .into_iter()
+        .filter_map(|(set, flag)| set.then_some(flag))
+        .collect()
 }
 
 /// A normalized answer (see [`wire`]) as the typed result.
@@ -281,7 +297,7 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
             BASE_URL_ENV,
         ));
     }
-    let base_url = &target.base_url;
+    let base_url = &wire::api_base(&target.base_url);
     let client = build_client()?;
     let ns = cli.namespace.as_deref().unwrap_or("default");
 
@@ -296,7 +312,12 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
             room,
             author,
             timestamp,
-            ..
+            detect_contradiction,
+            source,
+            source_type,
+            author_type,
+            valid_from,
+            valid_until,
         } => {
             // The timestamp anchor is a prefix of the content (#1232), applied
             // before the request exactly as on a local store.
@@ -305,6 +326,22 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                 None => content.clone(),
             };
             let resp = if let Some(room_id) = room {
+                // Sent nowhere, these would be lost without a word.
+                let lost = given([
+                    (*detect_contradiction, "--detect-contradiction"),
+                    (source.is_some(), "--source"),
+                    (source_type.is_some(), "--source-type"),
+                    (author_type.is_some(), "--author-type"),
+                    (valid_from.is_some(), "--valid-from"),
+                    (valid_until.is_some(), "--valid-until"),
+                ]);
+                if !lost.is_empty() {
+                    return Err(format!(
+                        "remember flag(s) {} have no wire field together with --room; store the \
+                         memory without --room, then `uteke room link` it",
+                        lost.join(", ")
+                    ));
+                }
                 // A room write is `POST /room/remember` on the wire; the room
                 // is created when missing.
                 let body = serde_json::json!({
@@ -335,6 +372,12 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                         meta,
                     ),
                     author: author.clone(),
+                    detect_contradiction: *detect_contradiction,
+                    source: source.clone(),
+                    source_type: source_type.clone(),
+                    author_type: author_type.clone(),
+                    valid_from: valid_from.clone(),
+                    valid_until: valid_until.clone(),
                     ..uteke_core::RememberInput::default()
                 }
                 .to_http_body();
@@ -379,13 +422,34 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                 ));
             }
             args.check_rendering()?;
+            // Cloud has one ranking (`fusion`) and drops these fields; its hits
+            // do not show it, so ask first.
+            let dropped = given([
+                (args.strategy.is_some_and(|s| s != "fusion"), "--strategy"),
+                (args.enrich, "--enrich"),
+                (args.explain, "--explain"),
+            ]);
+            wire::refuse_on_cloud(&client, base_url, "recall", &dropped)?;
             let input = args.input(Some(ns));
             let resp = client
                 .post(format!("{base_url}/recall"))
                 .json(&input.to_http_body())
                 .send()
                 .map_err(|e| format!("Cloud error: {e}"))?;
-            let data = wire::recall_answer(parse_json_value(resp)?, &input);
+            let data = parse_json_value(resp)?;
+            if input.search_type.as_deref() == Some("all") {
+                let memories_only = match wire::recall_is_memories_only(&data) {
+                    Some(known) => known,
+                    None => wire::is_cloud(&client, base_url)?,
+                };
+                if memories_only {
+                    eprintln!(
+                        "Note: Uteke Cloud recalled memories only; documents were not searched \
+                         (`uteke doc search`)."
+                    );
+                }
+            }
+            let data = wire::recall_answer(data, &input);
             wire::Filters {
                 tags: args.tags,
                 entity: args.entity,
@@ -454,10 +518,13 @@ pub(crate) fn run(cli: &Cli, target: &CloudTarget) -> Result<(), String> {
                 ..uteke_core::ListInput::default()
             }
             .to_http_body();
+            if at.is_some() {
+                // Cloud lists current memories only and ignores the field.
+                wire::refuse_on_cloud(&client, base_url, "list", &["--at"])?;
+            }
             let url = format!("{base_url}/list");
             let mut query = vec![("limit", limit.to_string()), ("offset", offset.to_string())];
             query.extend(tag.iter().map(|t| ("tag", t.clone())));
-            query.extend(at.iter().map(|a| ("at", a.clone())));
             let resp = wire::send_or(
                 client.post(&url).json(&body),
                 client.get(&url).query(&query),
@@ -777,6 +844,13 @@ fn run_room(
             min,
         } => {
             let effective_query = query.as_ref().or(query_flag.as_ref());
+            if min.is_some() && effective_query.is_some() {
+                wire::refuse_on_cloud(client, base_url, "room recall", &["--min"])?;
+            }
+            // 0 means every memory; Cloud reads it as one and has a ceiling, so
+            // ask for that much and say so when it is reached.
+            let capped = *limit == 0 && wire::is_cloud(client, base_url)?;
+            let limit = if capped { CLOUD_RECALL_MAX } else { *limit };
             let mut body = serde_json::json!({
                 "room_id": room_id,
                 "author": author,
@@ -789,6 +863,11 @@ fn run_room(
                 }
             }
             let data = wire::unwrap_list(post("/room/recall", body)?, "results");
+            if capped && data.as_array().map(Vec::len) == Some(limit) {
+                eprintln!(
+                    "Note: Uteke Cloud returns at most {limit} memories of a room; there may be more."
+                );
+            }
             wire::Filters {
                 author: author.as_deref(),
                 ..Default::default()
@@ -1374,9 +1453,15 @@ fn run_skill(
             super::skill::cloud_print_lines(super::skill::cloud_render_hits(&hits));
         }
         SkillCommands::List { status, limit } => {
+            // A version waiting for review is `draft` here, `pending_approval` in
+            // Cloud's filter.
+            let filter = match status.as_deref() {
+                Some("draft") if wire::is_cloud(client, base_url)? => Some("pending_approval"),
+                other => other,
+            };
             let data = post(
                 "/skill/list",
-                serde_json::json!({ "status": status, "limit": limit }),
+                serde_json::json!({ "status": filter, "limit": limit }),
             )?;
             if cli.json {
                 println!("{data}");
@@ -1569,7 +1654,7 @@ pub(crate) fn target_notice(store_override: Option<&str>) -> String {
 fn probe_stats(base_url: &str) -> Result<(), String> {
     let client = build_client()?;
     let resp = client
-        .get(format!("{base_url}/stats"))
+        .get(format!("{}/stats", wire::api_base(base_url)))
         .send()
         .map_err(|e| format!("{e}"))?;
     let status = resp.status();

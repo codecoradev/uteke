@@ -9,8 +9,67 @@
 //! typed code parses, and leave a `uteke-serve` answer as it is.
 
 use reqwest::StatusCode;
-use reqwest::blocking::{RequestBuilder, Response};
+use reqwest::blocking::{Client, RequestBuilder, Response};
 use serde_json::{Value, json};
+
+/// The path both servers mount the API under.
+const API_PREFIX: &str = "/api/v2";
+
+/// The remote without the API prefix: `https://host` for `https://host/` and
+/// for `https://host/api/v2`. `/health` lives here on both servers.
+pub(crate) fn root(base: &str) -> &str {
+    let base = base.trim_end_matches('/');
+    base.strip_suffix(API_PREFIX)
+        .unwrap_or(base)
+        .trim_end_matches('/')
+}
+
+/// The base every API path is added to, whether or not the configured URL
+/// already ends in `/api/v2`.
+pub(crate) fn api_base(base: &str) -> String {
+    format!("{}{API_PREFIX}", root(base))
+}
+
+/// Whether the remote is Uteke Cloud. Asked only when the answer would be
+/// wrong or ambiguous without knowing. `POST /stats` is a read on
+/// `uteke-serve`; Cloud has `GET /stats` only.
+pub(super) fn is_cloud(client: &Client, base_url: &str) -> Result<bool, String> {
+    let resp = client
+        .post(format!("{base_url}/stats"))
+        .json(&json!({}))
+        .send()
+        .map_err(|e| format!("Cloud error: {e}"))?;
+    Ok(resp.status() == StatusCode::METHOD_NOT_ALLOWED)
+}
+
+/// Refuse `flags` when the remote is Uteke Cloud, which would drop them
+/// silently and whose answer does not show it (#1332). For a filter the hits
+/// themselves can be checked against, see [`Filters`].
+pub(super) fn refuse_on_cloud(
+    client: &Client,
+    base_url: &str,
+    command: &str,
+    flags: &[&str],
+) -> Result<(), String> {
+    if flags.is_empty() || !is_cloud(client, base_url)? {
+        return Ok(());
+    }
+    Err(format!(
+        "{command}: Uteke Cloud does not support {}; leave it out, or unset {} for the local store",
+        flags.join(", "),
+        super::BASE_URL_ENV,
+    ))
+}
+
+/// Whether a unified recall was answered by Uteke Cloud, which searches
+/// memories only. `None` when the answer does not tell: an empty pack looks
+/// the same on both.
+pub(super) fn recall_is_memories_only(data: &Value) -> Option<bool> {
+    match data.get("selected") {
+        None => Some(data.is_object()),
+        Some(selected) => Some(selected.get(0)?.get("result_type").is_none()),
+    }
+}
 
 /// Send `first`; when the remote does not serve that method (405), send
 /// `other`, the form the other server uses for the same operation.
@@ -200,6 +259,34 @@ mod tests {
             "trust_tier": "agent", "updated_at": "2026-12-31T17:41:14.225025Z",
             "valid_from": null, "valid_until": null
         })
+    }
+
+    #[test]
+    fn every_spelling_of_the_base_joins_to_one_url() {
+        for base in [
+            "https://uteke.app",
+            "https://uteke.app/",
+            "https://uteke.app/api/v2",
+            "https://uteke.app/api/v2/",
+        ] {
+            assert_eq!(api_base(base), "https://uteke.app/api/v2", "{base}");
+            assert_eq!(root(base), "https://uteke.app", "{base}");
+        }
+        assert_eq!(api_base("http://h:1/uteke"), "http://h:1/uteke/api/v2");
+    }
+
+    #[test]
+    fn the_answer_tells_whether_documents_were_searched() {
+        let served = json!({"result_type": "memory", "memory_id": "m"});
+        for (data, expected) in [
+            (json!({"results": []}), Some(true)),
+            (json!([]), Some(false)),
+            (json!({"selected": [cloud_hit()]}), Some(true)),
+            (json!({"selected": [served]}), Some(false)),
+            (json!({"selected": []}), None),
+        ] {
+            assert_eq!(recall_is_memories_only(&data), expected, "{data}");
+        }
     }
 
     fn request(search_type: Option<&str>, pack: bool) -> uteke_core::RecallInput {

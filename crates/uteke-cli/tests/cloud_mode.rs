@@ -910,9 +910,14 @@ fn cloud_answer(method: &str, path: &str, body: &str, room_exists: bool) -> (u16
                 r#"{{"budget_chars":1500,"budget_used":27,"selected":[{selected}],"skipped":[{skipped}]}}"#
             ))
         }
-        ("POST", "/api/v2/recall" | "/api/v2/room/recall") => {
-            ok(format!(r#"{{"results":[{hit}],"next_cursor":"eyJ"}}"#))
-        }
+        // Cloud reads a limit of 0 as 1: the CLI must not send it.
+        ("POST", "/api/v2/room/recall") if body.contains(r#""limit":0"#) => (400, String::new()),
+        ("POST", "/api/v2/recall" | "/api/v2/room/recall") => ok(format!(
+            r#"{{"results":[{hit}],"next_cursor":"eyJ","warning":"these match keywords only"}}"#
+        )),
+        ("POST", "/api/v2/remember") => ok(format!(
+            r#"{{"id":"{HIT_ID}","embedding_queued":true,"embedding_written":false,"sent":{body}}}"#
+        )),
         ("POST", "/api/v2/search") => ok(format!(
             r#"{{"results":[{}]}}"#,
             hit.replace(r#""score":0.5"#, r#""score":null"#)
@@ -944,6 +949,7 @@ fn cloud_answer(method: &str, path: &str, body: &str, room_exists: bool) -> (u16
         ("POST", "/api/v2/doc/delete") if body.contains(r#""id":"d1""#) => {
             ok(r#"{"deleted":true,"id":"d1"}"#.into())
         }
+        ("POST", "/api/v2/skill/list") if body.contains(r#""draft""#) => (400, String::new()),
         ("POST", "/api/v2/skill/list") => {
             ok(r#"{"count":0,"limit":50,"skills":[],"status":"approved","total":0}"#.into())
         }
@@ -1021,6 +1027,7 @@ fn the_routed_commands_read_uteke_clouds_answers() {
         (&["doc", "list"], "raw-doc"),
         (&["doc", "delete", "raw-doc"], "raw-doc"),
         (&["skill", "list"], "approved"),
+        (&["skill", "list", "--status", "draft"], "skills"),
     ];
     for (args, want) in cases {
         let mut args = args.to_vec();
@@ -1043,6 +1050,19 @@ fn the_routed_commands_read_uteke_clouds_answers() {
             "--author",
         ),
         (&["doc", "children", "raw-doc"], "doc children"),
+        // The hits do not show that these were dropped.
+        (&["recall", "deploy", "--strategy", "vector"], "--strategy"),
+        (&["recall", "deploy", "--enrich"], "--enrich"),
+        (&["recall", "deploy", "--explain"], "--explain"),
+        (&["list", "--at", "2026-01-01T00:00:00Z"], "--at"),
+        (
+            &["room", "recall", "project:x", "deploy", "--min", "0.5"],
+            "--min",
+        ),
+        (
+            &["remember", "--room", "new:room", "a fact", "--source", "ci"],
+            "--source",
+        ),
     ];
     for (args, want) in refused {
         let out = cloud_run(&home, &base, args);
@@ -1052,6 +1072,64 @@ fn the_routed_commands_read_uteke_clouds_answers() {
             "{args:?} must be refused naming {want}: {stderr}"
         );
     }
+}
+
+/// A flag of `remember` that has a wire field reaches the remote.
+#[test]
+fn remember_sends_every_field_it_was_given() {
+    let base = start_cloud_stub();
+    let dir = TempDir::new("cloud-remember");
+    let home = dir.path().join("home");
+    let args = [
+        "remember",
+        "--json",
+        "a fact",
+        "--source",
+        "ci",
+        "--source-type",
+        "tool",
+        "--author-type",
+        "human",
+        "--valid-from",
+        "2026-01-01T00:00:00Z",
+        "--valid-until",
+        "2027-01-01T00:00:00Z",
+        "--detect-contradiction",
+    ];
+    let out = cloud_run(&home, &base, &args);
+    let answer: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr)));
+    let sent = &answer["sent"];
+    for (field, want) in [
+        ("source", serde_json::json!("ci")),
+        ("source_type", serde_json::json!("tool")),
+        ("author_type", serde_json::json!("human")),
+        ("valid_from", serde_json::json!("2026-01-01T00:00:00Z")),
+        ("valid_until", serde_json::json!("2027-01-01T00:00:00Z")),
+        ("detect_contradiction", serde_json::json!(true)),
+    ] {
+        assert_eq!(sent[field], want, "{field} in {sent}");
+    }
+}
+
+/// What a Cloud answer leaves out is said on stderr, and the address works
+/// with and without the API path.
+#[test]
+fn a_cloud_recall_says_what_it_did_not_search() {
+    let base = start_cloud_stub();
+    let root = base.trim_end_matches("/api/v2");
+    let dir = TempDir::new("cloud-notes");
+    let home = dir.path().join("home");
+    for url in [root.to_string(), format!("{root}/"), format!("{base}/")] {
+        let out = cloud_run(&home, &url, &["recall", "deploy"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{url}: {stderr}");
+        assert!(stderr.contains("documents were not searched"), "{stderr}");
+        assert!(stderr.contains("these match keywords only"), "{stderr}");
+    }
+    let out = cloud_run(&home, &base, &["recall", "deploy", "--type", "memory"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("documents"), "{stderr}");
 }
 
 /// The per-prompt hook against Cloud: the first prompt gets the memory, the

@@ -109,6 +109,12 @@
   ids, so it does not repeat a memory in a session. A filter the remote accepts but does not apply (`--tags`,
   `--type doc`, `--author`) is an error instead of unfiltered hits, and `doc children` is refused on Cloud, which has
   no parent filter.
+- **Cloud mode no longer drops options without a word** - `remember` lost `--source`, `--source-type`, `--author-type`,
+  `--valid-from`, `--valid-until` and `--detect-contradiction` on every remote; they are sent now, or refused together
+  with `--room`. On Uteke Cloud, `recall --strategy`, `--enrich` and `--explain`, `room recall --min` with a query and
+  `list --at` are refused, a plain `recall` says that documents were not searched, `room recall` without a limit
+  returns up to 100 memories instead of one, and `skill list --status draft` finds the versions waiting for review.
+  Warnings from the remote are printed, and `UTEKE_BASE_URL` works with or without `/api/v2`.
 - **Documents pass the privacy filter (#1880)** - `doc create`, `doc update`, `import` and `import-dir`, `POST /doc/create`
   and `/doc/update` and the MCP tools masked nothing: a secret in a document was stored and embedded as typed. Now
   they follow `[privacy] mode` like memories, as Uteke Cloud already did (contract issue uteke-cloud#1001): `redact`
