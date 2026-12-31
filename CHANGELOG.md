@@ -102,6 +102,13 @@
   toml, uuid, chrono, thiserror, tracing, which, tar, yaml-rust2 and rcgen (tests only).
 
 ### Fixed
+- **Cloud mode works against Uteke Cloud** - the routed commands were only tested against `uteke-serve`, whose answers
+  differ from Cloud's, so most of them ended in a parse error or a 405 there: `recall`, `search`, `list`, `get`,
+  `stats`, `room list|recall|search|stats`, `doc get|list|delete`, the skill reads, and `remember --room` for a room
+  that did not exist yet. The CLI now reads both shapes. The per-prompt recall hook gets its packed memories and their
+  ids, so it does not repeat a memory in a session. A filter the remote accepts but does not apply (`--tags`,
+  `--type doc`, `--author`) is an error instead of unfiltered hits, and `doc children` is refused on Cloud, which has
+  no parent filter.
 - **Documents pass the privacy filter (#1880)** - `doc create`, `doc update`, `import` and `import-dir`, `POST /doc/create`
   and `/doc/update` and the MCP tools masked nothing: a secret in a document was stored and embedded as typed. Now
   they follow `[privacy] mode` like memories, as Uteke Cloud already did (contract issue uteke-cloud#1001): `redact`

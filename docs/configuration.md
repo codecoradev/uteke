@@ -58,9 +58,8 @@ backend = "usearch"
 
 With `UTEKE_BASE_URL` set, the CLI routes memory, room and document commands to a remote
 endpoint (for Uteke Cloud, `https://uteke.app/api/v2`: the value is the API base, every command adds its path to it) instead of the local store, authenticated with
-`UTEKE_CLOUD_TOKEN`. The remote speaks the same wire as `uteke-serve`: the CORE subset the
-[contract](https://github.com/codecoradev/uteke) pins with uteke-cloud; so the same commands
-work against your own server or against Uteke Cloud:
+`UTEKE_CLOUD_TOKEN`. The same commands work against your own `uteke-serve` or against
+Uteke Cloud; the CLI reads the answers of both:
 
 ```bash
 # Route memory/room/doc commands to Uteke Cloud
@@ -70,7 +69,9 @@ UTEKE_BASE_URL=https://uteke.app/api/v2 UTEKE_CLOUD_TOKEN=<token> uteke remember
 
 - **Routed commands**: `remember` (also with `--room`), `recall`, `search`, `list`, `get`,
   `stats`, `forget`, every `room` subcommand except `room consolidate`, and `doc`
-  `create`/`get`/`list`/`children`/`search`/`delete`.
+  `create`/`get`/`list`/`children`/`search`/`delete` (`doc children` on `uteke-serve` only).
+- **Filters**: Uteke Cloud recalls memories without the `--tags`, `--type doc` and `room recall --author` filters.
+  The CLI refuses an answer whose hits do not match the filter you gave.
 - **Not routed**: everything else (`dream`, `graph`, `doctor`, `import`, …) refuses with a
   clear message instead of silently hitting the local store; running them against the wrong
   database would split the data (#1439 lesson applied to the cloud target).

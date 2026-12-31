@@ -3,8 +3,8 @@
 //!
 //! The remote here is `uteke-serve` — the same wire uteke-cloud serves for the
 //! CORE subset the contract pins (`kontrak-core-cloud/02-daftar-core`), so the
-//! routed commands, bodies and shapes exercised below are exactly what a cloud
-//! endpoint answers. The CLI must:
+//! routed commands and bodies are the same. Uteke Cloud answers some of them in
+//! another shape; the last section replays its recorded answers. The CLI must:
 //! - write and recall through the remote (`room remember`/`room recall`,
 //!   `remember`, `recall`),
 //! - keep `--store` runs local even with the cloud env set,
@@ -158,14 +158,15 @@ fn start_embedder_stub(dims: usize) -> String {
     format!("http://127.0.0.1:{port}/v1")
 }
 
-fn serve_embeddings(mut stream: TcpStream, dims: usize) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+/// One HTTP request as (head, body), or `None` when the peer went away.
+fn read_request(stream: &mut TcpStream) -> Option<(String, String)> {
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let (head_end, content_length) = loop {
-        let n = stream.read(&mut chunk)?;
+        let n = stream.read(&mut chunk).ok()?;
         if n == 0 {
-            return Ok(());
+            return None;
         }
         buf.extend_from_slice(&chunk[..n]);
         if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -179,14 +180,21 @@ fn serve_embeddings(mut stream: TcpStream, dims: usize) -> std::io::Result<()> {
         }
     };
     while buf.len() < head_end + content_length {
-        let n = stream.read(&mut chunk)?;
+        let n = stream.read(&mut chunk).ok()?;
         if n == 0 {
             break;
         }
         buf.extend_from_slice(&chunk[..n]);
     }
-    let body: serde_json::Value =
-        serde_json::from_slice(&buf[head_end..]).unwrap_or(serde_json::Value::Null);
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    Some((text(&buf[..head_end]), text(&buf[head_end..])))
+}
+
+fn serve_embeddings(mut stream: TcpStream, dims: usize) -> std::io::Result<()> {
+    let Some((_, body)) = read_request(&mut stream) else {
+        return Ok(());
+    };
+    let body: serde_json::Value = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
     let count = match &body["input"] {
         serde_json::Value::Array(items) => items.len().max(1),
         _ => 1,
@@ -551,6 +559,9 @@ fn run_hook_command(command: &str, home: &Path, payload: &str) -> Output {
         .arg("-c")
         .arg(command)
         .env("UTEKE_HOME", home)
+        // hook.log and the ids a session has seen live under the user's home.
+        .env("HOME", home)
+        .env("USERPROFILE", home)
         .env("UTEKE_NO_UPDATE_CHECK", "1")
         .env("ORT_LIB_PATH", "/nonexistent/uteke-test/libonnxruntime.so")
         .env_remove("UTEKE_BASE_URL")
@@ -865,5 +876,210 @@ fn doctor_reports_the_target_line() {
     assert!(
         target.contains("unreachable"),
         "a down endpoint must be visible in the target line: {target}"
+    );
+}
+
+// ── Uteke Cloud's own answers ────────────────────────────────────────
+
+const HIT_ID: &str = "01a2cd31-0f72-7157-9146-6fb010790256";
+
+/// Answers recorded from Uteke Cloud 0.29.2, trimmed. `request` is the head
+/// and body of the call.
+fn cloud_answer(method: &str, path: &str, body: &str, room_exists: bool) -> (u16, String) {
+    let hit = format!(
+        r#"{{"id":"{HIT_ID}","content":"The deploy runs from a tag.","content_type":"text",
+        "created_at":"2026-12-31T17:41:14.225025Z","updated_at":"2026-12-31T17:41:14.225025Z",
+        "author":null,"author_type":"agent","deprecated":false,"importance":0.5,
+        "memory_type":"fact","metadata":{{}},"namespace":"default","pinned":false,
+        "score":0.5,"similarity":0.75,"source":null,"source_type":"user","tags":["ops"],
+        "trust_tier":"agent"}}"#
+    );
+    let ok = |s: String| (200, s);
+    let path = path.split('?').next().unwrap_or(path);
+    match (method, path) {
+        ("POST", "/api/v2/recall") if body.contains(r#""pack":true"#) => {
+            let (selected, skipped) = if body.contains(HIT_ID) {
+                (
+                    String::new(),
+                    format!(r#"{{"content":"x","memory_id":"{HIT_ID}","reason":"excluded"}}"#),
+                )
+            } else {
+                (hit, String::new())
+            };
+            ok(format!(
+                r#"{{"budget_chars":1500,"budget_used":27,"selected":[{selected}],"skipped":[{skipped}]}}"#
+            ))
+        }
+        ("POST", "/api/v2/recall" | "/api/v2/room/recall") => {
+            ok(format!(r#"{{"results":[{hit}],"next_cursor":"eyJ"}}"#))
+        }
+        ("POST", "/api/v2/search") => ok(format!(
+            r#"{{"results":[{}]}}"#,
+            hit.replace(r#""score":0.5"#, r#""score":null"#)
+        )),
+        ("GET", "/api/v2/list") => ok(format!(r#"{{"memories":[{hit}]}}"#)),
+        ("GET", p) if p == format!("/api/v2/memory/{HIT_ID}") => ok(hit),
+        ("GET", "/api/v2/stats") => ok(r#"{"total_memories":1,"unique_tags":1,"db_size_bytes":9,
+            "hot":1,"warm":0,"cold":0,"cache_hits":0,"cache_misses":0}"#
+            .into()),
+        ("GET", "/api/v2/room/list") => ok(r#"{"rooms":[{"created_at":"2026-12-31T17:41:14Z",
+            "namespace":"default","room_id":"project:x","title":"T"}]}"#
+            .into()),
+        ("POST", "/api/v2/room/search") => ok(format!(
+            r#"{{"rooms":[{{"description":null,"matches":[{{"content":"c","id":"{HIT_ID}","score":0.01}}],
+            "memories":1,"room_id":"project:x","room_name":"T","score":0.01,"updated_at":null}}]}}"#
+        )),
+        ("POST", "/api/v2/room/stats") => ok(r#"{"memory_count":1,"room_id":"project:x"}"#.into()),
+        ("POST", "/api/v2/room/create") => ok(r#"{"created":true,"room_id":"new:room"}"#.into()),
+        ("POST", "/api/v2/room/remember") if room_exists => ok(hit),
+        ("POST", "/api/v2/room/remember") => (404, r#"{"error":"room_not_found"}"#.into()),
+        ("GET", "/api/v2/doc/get") => ok(r##"{"content":"# d","created_at":"2026-12-31T17:41:20Z",
+            "depth":0,"has_children":false,"id":"d1","metadata":{},"namespace":"default",
+            "parent_id":null,"path":"/d1/","slug":"raw-doc","sort_order":0,"tags":[],"title":"T",
+            "updated_at":"2026-12-31T17:41:20Z","version":1}"##
+            .into()),
+        ("GET", "/api/v2/doc/list") => ok(r#"{"documents":[{"created_at":"2026-12-31T17:41:20Z",
+            "id":"d1","namespace":"default","slug":"raw-doc","title":"T"}]}"#
+            .into()),
+        ("POST", "/api/v2/doc/delete") if body.contains(r#""id":"d1""#) => {
+            ok(r#"{"deleted":true,"id":"d1"}"#.into())
+        }
+        ("POST", "/api/v2/skill/list") => {
+            ok(r#"{"count":0,"limit":50,"skills":[],"status":"approved","total":0}"#.into())
+        }
+        ("POST", "/api/v2/list" | "/api/v2/stats" | "/api/v2/doc/get" | "/api/v2/doc/list")
+        | ("GET", "/api/v2/memory")
+        | ("DELETE", "/api/v2/doc/delete") => (405, String::new()),
+        _ => (404, String::new()),
+    }
+}
+
+/// Serve [`cloud_answer`] on loopback; the thread ends with the test process.
+/// A room exists once `/room/create` was called.
+fn start_cloud_stub() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind the cloud stub");
+    let port = listener.local_addr().expect("stub address").port();
+    std::thread::spawn(move || {
+        let mut room_exists = false;
+        for mut stream in listener.incoming().flatten() {
+            let Some((head, body)) = read_request(&mut stream) else {
+                continue;
+            };
+            let mut line = head.split_whitespace();
+            let (method, path) = (line.next().unwrap_or(""), line.next().unwrap_or(""));
+            let (status, answer) = cloud_answer(method, path, &body, room_exists);
+            room_exists |= path == "/api/v2/room/create";
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+    format!("http://127.0.0.1:{port}/api/v2")
+}
+
+fn cloud_run(home: &Path, base_url: &str, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_uteke"))
+        .args(args)
+        .env("UTEKE_HOME", home)
+        .env("UTEKE_NO_UPDATE_CHECK", "1")
+        .env("ORT_LIB_PATH", "/nonexistent/uteke-test/libonnxruntime.so")
+        .env("UTEKE_BASE_URL", base_url)
+        .env("UTEKE_CLOUD_TOKEN", "stub-token")
+        .stdin(Stdio::null())
+        .output()
+        .expect("run uteke")
+}
+
+#[test]
+fn the_routed_commands_read_uteke_clouds_answers() {
+    let base = start_cloud_stub();
+    let dir = TempDir::new("cloud-shape");
+    let home = dir.path().join("home");
+    // Command, and a text its output must have.
+    let cases: &[(&[&str], &str)] = &[
+        (&["recall", "deploy"], HIT_ID),
+        (&["recall", "deploy", "--type", "memory"], HIT_ID),
+        (&["recall", "deploy", "--tags", "ops"], HIT_ID),
+        (
+            &["recall", "deploy", "--at", "2026-12-31T18:00:00Z"],
+            HIT_ID,
+        ),
+        (&["recall", "deploy", "--pack"], "\"memory_id\""),
+        (&["search", "deploy"], HIT_ID),
+        (&["list"], HIT_ID),
+        (&["get", HIT_ID], HIT_ID),
+        (&["stats"], "total_memories"),
+        (&["room", "list"], "\"id\": \"project:x\""),
+        (&["room", "search", "deploy"], HIT_ID),
+        (&["room", "stats", "project:x"], "memory_count"),
+        (&["room", "recall", "project:x", "deploy"], HIT_ID),
+        (&["room", "recall", "project:x"], HIT_ID),
+        (&["remember", "--room", "new:room", "a fact"], HIT_ID),
+        (&["doc", "get", "raw-doc"], "raw-doc"),
+        (&["doc", "list"], "raw-doc"),
+        (&["doc", "delete", "raw-doc"], "raw-doc"),
+        (&["skill", "list"], "approved"),
+    ];
+    for (args, want) in cases {
+        let mut args = args.to_vec();
+        args.insert(0, "--json");
+        let out = cloud_run(&home, &base, &args);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains(want),
+            "{args:?} must print {want}: {stdout} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    // What the remote did not do is an error, not a wrong answer.
+    let refused: &[(&[&str], &str)] = &[
+        (&["recall", "deploy", "--tags", "zoo"], "--tags"),
+        (&["search", "deploy", "--tags", "zoo"], "--tags"),
+        (&["recall", "deploy", "--type", "doc"], "--type doc"),
+        (
+            &["room", "recall", "project:x", "--author", "cto"],
+            "--author",
+        ),
+        (&["doc", "children", "raw-doc"], "doc children"),
+    ];
+    for (args, want) in refused {
+        let out = cloud_run(&home, &base, args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains(want),
+            "{args:?} must be refused naming {want}: {stderr}"
+        );
+    }
+}
+
+/// The per-prompt hook against Cloud: the first prompt gets the memory, the
+/// second one excludes what the session already saw.
+#[test]
+fn the_prompt_hook_shows_a_cloud_memory_once_per_session() {
+    let base = start_cloud_stub();
+    let dir = TempDir::new("cloud-prompt");
+    let home = dir.path().join("home");
+    std::fs::write(home.join("uteke.toml"), "[hooks]\nprompt_recall = true\n").unwrap();
+    let token = dir.path().join("token");
+    std::fs::write(&token, "stub-token\n").unwrap();
+    let bin = env!("CARGO_BIN_EXE_uteke");
+    let cmd =
+        wired_hook_command(bin, &base, token.to_str().unwrap()).replace("session-start", "prompt");
+    let payload = r#"{"session_id":"s1","prompt":"how do we deploy the service to production"}"#;
+    let first = run_hook_command(&cmd, &home, payload);
+    let second = run_hook_command(&cmd, &home, payload);
+    let text = |o: &Output| String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(
+        text(&first).contains("The deploy runs from a tag."),
+        "first prompt: {} hook.log: {}",
+        text(&first),
+        std::fs::read_to_string(home.join(".codecora/uteke/hook.log")).unwrap_or_default()
+    );
+    assert!(
+        !text(&second).contains("The deploy runs from a tag."),
+        "the second prompt must not repeat it: {}",
+        text(&second)
     );
 }
