@@ -13,7 +13,18 @@ struct App {
 
 impl App {
     fn new(mode: PrivacyMode) -> Self {
-        let mut u = Uteke::open_with_backend(":memory:", None).expect("open without embedder");
+        Self::over(
+            Uteke::open_with_backend(":memory:", None).expect("open without embedder"),
+            mode,
+        )
+    }
+
+    /// Documents are embedded when they are written, so they need an embedder.
+    fn with_embedder(mode: PrivacyMode) -> Self {
+        Self::over(uteke_core::test_support::open_keyword(), mode)
+    }
+
+    fn over(mut u: Uteke, mode: PrivacyMode) -> Self {
         u.set_privacy_config(PrivacyConfig {
             mode,
             allowlist: Vec::new(),
@@ -190,7 +201,7 @@ fn put_memory_reports_redacted_and_strict_covers_source_and_metadata() {
 /// Documents pass the same filter (#1880), and the answers keep their shape.
 #[test]
 fn documents_are_masked_and_strict_refuses_them() {
-    let app = App::new(PrivacyMode::Redact);
+    let app = App::with_embedder(PrivacyMode::Redact);
     let post = |app: &App, url: &str, body: Value| app.call(Method::Post, url, Some(body));
     let (status, made, _) = post(
         &app,
@@ -211,7 +222,7 @@ fn documents_are_masked_and_strict_refuses_them() {
         "{raw}"
     );
 
-    let strict = App::new(PrivacyMode::Strict);
+    let strict = App::with_embedder(PrivacyMode::Strict);
     post(
         &strict,
         "/doc/create",
