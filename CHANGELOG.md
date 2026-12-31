@@ -94,6 +94,11 @@
   is regenerated. Writing stays out of the contract: `skill index`, `approve` and `record` are not routes.
 
 ### Fixed
+- **A forgotten memory no longer comes back when capture sees its source again (#1911)** - `forget <id>` and
+  `forget --tag` leave a hash of the text and its namespace (`forgotten_values` table, schema v31), and
+  extraction skips a fact that matches, counted in `facts_refused`. `remember`, an import or `lifecycle promote`
+  lifts it, so writing the value on purpose works as before. A paraphrase is not caught, and memories forgotten
+  before this version have no mark.
 - **The same recall returns the same order every time (#1886)** - results with equal scores came out of a hash
   map in random order, so one question could answer differently on each call, and at the limit even with other
   results. Unified recall was hit most: its best memory and its best document always tie. Ties now go
@@ -169,9 +174,10 @@
   size carries a `true-at` stamp: the release or commit, and the file that proves it. CI fails without one. The
   "~3x smaller" of the vecq index had no proof in the repository and is now a test.
 - **What uteke does after a deletion or a correction, tested (#1882)** - `benchmarks/protocol/` runs four tests
-  of the Agent Memory Atlas in CI, with a presence check for every absence, and commits the result: 3 of 29 rows
-  pass. A plain `forget` or `supersede` does not stop the same text from coming back; `--reason wrong` does,
-  as a memory; a document that holds the text still returns it.
+  of the Agent Memory Atlas in CI, with a presence check for every absence, and commits the result: 4 of 29 rows
+  pass. After a plain `forget` the text can still be written again on purpose, and a plain `supersede` does not
+  stop the old value from coming back; `--reason wrong` does, as a memory; a document that holds the text
+  still returns it.
 - **The LongMemEval comparison chart and table are on the 470 answerable questions, with both metrics** -
   the README (English and Indonesian) chart, drawn by the new `benchmarks/longmemeval/scripts/make_comparison_chart.mjs`,
   shows any@5 and strict@5 for Uteke (98.3% / 87.9%), MemPalace raw (96.6% / 85.7%) and the BM25

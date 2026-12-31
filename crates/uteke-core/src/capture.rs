@@ -7,6 +7,7 @@
 //! privacy filter, the duplicate gate and rejected-value tombstones (#1597)
 //! apply. Design: `docs/plans/2026-10-29-raw-capture-1466.md`.
 
+use crate::DEFAULT_NAMESPACE;
 use crate::error::Error;
 use crate::extraction::ExtractedFact;
 use rusqlite::{OptionalExtension, params};
@@ -168,6 +169,15 @@ pub struct QueueStatus {
     pub warning: Option<String>,
 }
 
+/// What became of one extracted fact.
+enum Captured {
+    Stored(String),
+    /// Empty, or a stored memory says it already (left as it is).
+    Known,
+    /// Forgotten earlier and not written since (#1911).
+    Forgotten,
+}
+
 /// What one extraction run did.
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 pub struct ExtractionRunReport {
@@ -176,7 +186,8 @@ pub struct ExtractionRunReport {
     /// extraction or by an expired lease.
     pub sessions_failed: usize,
     pub facts_stored: usize,
-    /// Facts refused by a rejected-value tombstone or the privacy filter.
+    /// Facts refused by a rejected-value tombstone or the privacy filter, and
+    /// facts that were forgotten (#1911).
     pub facts_refused: usize,
     /// Batches an expired lease handed back to the queue (batches it failed
     /// at `max_attempts` are in `sessions_failed` instead).
@@ -825,8 +836,9 @@ impl crate::Uteke {
                 let mut refused = 0;
                 for fact in &found {
                     match self.store_captured_fact(fact, source, batch.namespace.as_deref()) {
-                        Ok(Some(id)) => stored.push(id),
-                        Ok(None) => {}
+                        Ok(Captured::Stored(id)) => stored.push(id),
+                        Ok(Captured::Known) => {}
+                        Ok(Captured::Forgotten) => refused += 1,
                         // A refusal of this one fact: a tombstone, strict
                         // privacy, or a fact the write rejects as invalid.
                         // Retrying would give the same answer.
@@ -914,18 +926,22 @@ impl crate::Uteke {
 
     /// Store one extracted fact like `import --extract` does: its type,
     /// scene tag and priority when the extractor gave them, and the source.
-    /// `None` when the fact matched a stored memory (left as it is).
     fn store_captured_fact(
         &self,
         fact: &ExtractedFact,
         source: &str,
         namespace: Option<&str>,
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<Captured, Error> {
         // The session text labels each turn ("user: ..."); a rule-based
         // extractor copies the label into the fact.
         let content = strip_role_label(&fact.content);
         if content.trim().is_empty() {
-            return Ok(None);
+            return Ok(Captured::Known);
+        }
+        // Compared as it would be stored: after the privacy filter.
+        let masked = self.privacy_config.prepare_with_tags(content, &[], None)?;
+        if self.is_forgotten(&masked.content, namespace.unwrap_or(DEFAULT_NAMESPACE))? {
+            return Ok(Captured::Forgotten);
         }
         let fact = &ExtractedFact {
             content: content.to_string(),
@@ -947,13 +963,13 @@ impl crate::Uteke {
         // leave that memory as it is.
         let created = self.store.get_by_id(&id)?.map(|m| m.created_at);
         if created.is_none_or(|c| c < started) {
-            return Ok(None);
+            return Ok(Captured::Known);
         }
         if let Some(p) = fact.priority.filter(|p| (0.0..=1.0).contains(p)) {
             self.set_importance(&id, p)?;
         }
         self.set_source(&id, Some(source), "capture")?;
-        Ok(Some(id))
+        Ok(Captured::Stored(id))
     }
 }
 

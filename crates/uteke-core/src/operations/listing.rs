@@ -66,6 +66,9 @@ impl crate::Uteke {
             self.store
                 .move_memory_namespace(id, namespace, &chrono::Utc::now().to_rfc3339())?;
         if moved {
+            if !existing.deprecated {
+                self.clear_forgotten(&existing.content, namespace);
+            }
             self.recall_cache.invalidate_namespace(&existing.namespace);
             self.recall_cache.invalidate_namespace(namespace);
         }

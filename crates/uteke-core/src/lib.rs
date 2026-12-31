@@ -48,6 +48,7 @@ mod error;
 mod error_class_tests;
 pub mod extraction;
 mod forget_request;
+mod forgotten;
 pub mod graph;
 pub mod graph_rerank;
 pub mod graph_view;

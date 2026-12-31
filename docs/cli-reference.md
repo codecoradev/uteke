@@ -225,11 +225,22 @@ uteke forget --tag stale --dry-run
 | `--dry-run` | Preview what would be deleted |
 | `--reason <text>` | Why the memory is forgotten (with an ID). `wrong` or `wrong: <note>` also rejects the value, see below |
 
+### What a forget keeps out
+
+After `forget <id>` or `forget --tag`, `uteke capture` does not store the same text
+again when the conversation it came from passes by once more (#1911). The fact is
+counted in `facts_refused`. A paraphrase is not caught, and it applies to the
+namespace the memory was in. `forget --all` and `--cold` do not do this.
+
+Writing the text again on purpose (`remember`, `update`, an import) or restoring the
+memory (`uteke lifecycle promote`) lifts it. For this uteke keeps a hash of the text, also
+after a hard delete or `prune`: whoever has the text can check that it was forgotten,
+nobody can read it back. `export --full` carries it.
+
 ### Rejecting a wrong value (`--reason wrong`)
 
-Forgetting a memory does not stop the same text from being written again, by an
-agent, an import or a later extraction. When a memory is forgotten because it is
-**wrong**, say so:
+Forgetting a memory does not stop an agent or an import from writing the same text
+again. When a memory is forgotten because it is **wrong**, say so:
 
 ```bash
 uteke forget <id> --reason "wrong: the port is 8767" --confirm
@@ -282,7 +293,7 @@ uteke extract-queue run --budget 5  # extract up to 5 sessions now
   API key alone does not (it may be there for `import --extract`). `run`, `uteke connect`
   (when capture is on) and the `uteke-serve` schedule print or log one line saying which
   extractor receives the turns (offline, or the endpoint host, never the key). Facts are stored like any other write (duplicate
-  check, rejected-value tombstones), tagged `capture`, with the source
+  check, rejected-value tombstones, texts you forgot), tagged `capture`, with the source
   `capture:<session>:<batch>`. An extractor error (rate limit, provider down)
   stops the run and the session is retried next time; after `max_attempts` it is
   marked failed. A session left mid-run by a crash is requeued after the lease.

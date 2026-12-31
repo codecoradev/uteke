@@ -2192,14 +2192,15 @@ impl crate::Uteke {
             // As in promote(): a restored value is not wrong, drop its
             // tombstone by its text (#1876), in the same transaction.
             if restored {
-                let content: String = tx
+                let (content, namespace): (String, String) = tx
                     .query_row(
-                        "SELECT content FROM memories WHERE id = ?1",
+                        "SELECT content, namespace FROM memories WHERE id = ?1",
                         params![memory_id],
-                        |r| r.get(0),
+                        |r| Ok((r.get(0)?, r.get(1)?)),
                     )
                     .map_err(|e| Error::db("read restored memory", e))?;
                 crate::tombstone::remove(&tx, &content)?;
+                crate::forgotten::clear(&tx, &content, &namespace)?;
             }
             tx.execute(
                 "DELETE FROM memory_edges WHERE source_id = ?1 AND edge_type = ?2 AND target_id = ?3",

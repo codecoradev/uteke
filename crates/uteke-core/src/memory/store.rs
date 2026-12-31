@@ -232,6 +232,15 @@ CREATE TABLE IF NOT EXISTS embedding_meta (
     value      TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- v31: marks of forgotten texts, which capture does not store again (#1911).
+-- Not touched by prune or a hard delete.
+CREATE TABLE IF NOT EXISTS forgotten_values (
+    hash         TEXT NOT NULL,
+    namespace    TEXT NOT NULL,
+    forgotten_at TEXT NOT NULL,
+    PRIMARY KEY (hash, namespace)
+);
 "#;
 
 /// Indexes that depend on migration-added columns.
@@ -250,7 +259,7 @@ pub(super) const SCHEMA_INDEXES: &[&str] = &[
 ];
 
 /// Current schema version. Increment when adding migrations.
-pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 30;
+pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 31;
 
 /// Persistent SQLite store for memories.
 pub struct Store {

@@ -482,6 +482,7 @@ impl super::Store {
                 params![to, now, from],
             )
             .map_err(|e| Error::db("rename namespace", e))?;
+        crate::forgotten::move_namespace(&tx, from, to)?;
         tx.commit()
             .map_err(|e| Error::db("commit namespace rename", e))?;
         Ok(rows)

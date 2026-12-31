@@ -112,7 +112,9 @@ pub(crate) fn record(
         ],
     )
     .map_err(|e| Error::db("record tombstone", e))?;
-    Ok(())
+    // The tombstone says more than a forgotten mark (#1911), and removing it
+    // must allow the value again in every way.
+    crate::forgotten::clear(conn, &memory.content, &memory.namespace)
 }
 
 /// Remove the tombstone of `content` through `conn` (an open transaction when
