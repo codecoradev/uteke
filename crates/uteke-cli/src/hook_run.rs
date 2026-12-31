@@ -20,10 +20,14 @@ use std::time::{Duration, Instant};
 
 /// The log is rotated to `hook.log.1` past this size.
 const LOG_LIMIT: u64 = 1024 * 1024;
-/// Memories considered at session start, and the character budget of the
-/// context they fill.
-const RECALL_LIMIT: &str = "8";
-const RECALL_BUDGET: &str = "3000";
+/// Memories shown at session start, and the character budget of the context
+/// they fill.
+const RECALL_LIMIT: usize = 8;
+const RECALL_BUDGET: usize = 3000;
+/// What the recall behind them returns before [`about_project`] picks: wider,
+/// so a match further down is not lost to unrelated memories above it.
+const RECALL_WINDOW: &str = "24";
+const RECALL_WINDOW_BUDGET: &str = "24000";
 /// Per-prompt recall is smaller: it runs on every prompt, so it adds only a few
 /// confident hits.
 const PROMPT_RECALL_LIMIT: &str = "5";
@@ -128,6 +132,10 @@ fn uteke() -> Result<Command, String> {
 
 /// `uteke recall <project> --pack` (the budgeted context pack, #1281) as
 /// context text; `None` when nothing matched.
+///
+/// A folder name is a weak query: the nearest memories come back however far
+/// they are, so a project the store knows nothing about got other projects'
+/// memories under its name (#1895). [`about_project`] decides what is shown.
 fn recall(project: &str) -> Result<Option<String>, String> {
     if project.is_empty() {
         return Ok(None);
@@ -139,9 +147,9 @@ fn recall(project: &str) -> Result<Option<String>, String> {
             "recall",
             "--pack",
             "--budget",
-            RECALL_BUDGET,
+            RECALL_WINDOW_BUDGET,
             "--limit",
-            RECALL_LIMIT,
+            RECALL_WINDOW,
             "--",
             project,
         ])
@@ -156,7 +164,70 @@ fn recall(project: &str) -> Result<Option<String>, String> {
     }
     let pack: serde_json::Value = serde_json::from_slice(&out.stdout)
         .map_err(|e| format!("recall printed no JSON pack: {e}"))?;
-    Ok(format_pack(project, &pack))
+    let floor = crate::config::Config::load().engine.recall.min_score_strict;
+    Ok(format_pack(project, &about_project(project, &pack, floor)))
+}
+
+/// The items of `pack` that belong under this project's name, within
+/// [`RECALL_LIMIT`] and [`RECALL_BUDGET`]: a memory or document that names the
+/// project, or one whose `similarity` reaches the strict floor. The floor alone
+/// would drop most real matches: against a short query, relevant memories
+/// often score below it (`benchmarks/internal/STRICT_FLOOR.md`).
+fn about_project(project: &str, pack: &serde_json::Value, floor: f64) -> serde_json::Value {
+    let mut used = 0;
+    let selected: Vec<&serde_json::Value> = pack["selected"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| {
+            item["similarity"].as_f64().is_some_and(|s| s >= floor) || names_project(project, item)
+        })
+        .filter(|item| {
+            let size = item["content"].as_str().unwrap_or_default().chars().count();
+            let fits = used + size <= RECALL_BUDGET;
+            if fits {
+                used += size;
+            }
+            fits
+        })
+        .take(RECALL_LIMIT)
+        .collect();
+    serde_json::json!({ "selected": selected })
+}
+
+/// Whether the item's text, title, tags or rooms carry the project's name as
+/// whole words: `shop-api` is found in "Shop API" and `project:shop_api`, `api`
+/// is not found in "rapid".
+fn names_project(project: &str, item: &serde_json::Value) -> bool {
+    fn words(text: &str) -> String {
+        let mut out = String::from(" ");
+        for word in text
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+        {
+            out.push_str(&word.to_lowercase());
+            out.push(' ');
+        }
+        out
+    }
+    let name = words(project);
+    // A name without a letter or digit ("...") would match everything.
+    if name.trim().is_empty() {
+        return false;
+    }
+    let has = |v: &serde_json::Value| v.as_str().is_some_and(|t| words(t).contains(&name));
+    let any = |v: &serde_json::Value, key: Option<&str>| {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .any(|e| has(key.map_or(e, |k| &e[k])))
+    };
+    ["content", "doc_title", "doc_slug"]
+        .iter()
+        .any(|k| has(&item[*k]))
+        || any(&item["tags"], None)
+        || any(&item["rooms"], Some("room_id"))
+        || any(&item["rooms"], Some("room_name"))
 }
 
 /// The text to recall for, from the user's prompt: `None` for a prompt too
@@ -517,6 +588,67 @@ mod tests {
             format_pack("gaira", &serde_json::json!({"selected": []})),
             None
         );
+    }
+
+    #[test]
+    fn a_project_without_memories_gets_none_of_the_others() {
+        // The scores of #1895: a store of shop-api and garden notes, asked for
+        // a project it knows nothing about.
+        let pack = serde_json::json!({"selected": [
+            {"content": "shop-api uses Postgres 16", "similarity": 0.40},
+            {"content": "tomatoes need water in the morning", "similarity": 0.32},
+            {"content": "found by a keyword only", "similarity": null},
+        ]});
+        assert_eq!(
+            format_pack("payroll", &about_project("payroll", &pack, 0.5)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_project_gets_what_names_it_or_is_close_to_it() {
+        let pack = serde_json::json!({"selected": [
+            {"content": "close without the name", "similarity": 0.69},
+            {"content": "The Shop API deploys on Fridays", "similarity": 0.35},
+            {"content": "by tag", "similarity": 0.2, "tags": ["project:shop_api"]},
+            {"content": "by room", "rooms": [{"room_id": "team:shop-api", "room_name": "Shop"}]},
+            {"content": "by title", "doc_title": "shop-api runbook"},
+            {"content": "the workshop apiary", "similarity": 0.49},
+        ]});
+        let kept = about_project("shop-api", &pack, 0.5);
+        let kept: Vec<&str> = kept["selected"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["content"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                "close without the name",
+                "The Shop API deploys on Fridays",
+                "by tag",
+                "by room",
+                "by title"
+            ]
+        );
+        // A folder named only with punctuation names nothing.
+        assert!(!names_project("...", &serde_json::json!({"content": "x"})));
+    }
+
+    #[test]
+    fn the_shown_memories_stay_within_the_limit_and_the_budget() {
+        let item =
+            |chars: usize| serde_json::json!({"content": "x".repeat(chars), "similarity": 0.9});
+        let count = |items: Vec<serde_json::Value>| {
+            about_project("p", &serde_json::json!({ "selected": items }), 0.5)["selected"]
+                .as_array()
+                .unwrap()
+                .len()
+        };
+        assert_eq!(count(vec![item(10); 20]), RECALL_LIMIT);
+        // One that does not fit is skipped, a smaller one after it is not.
+        assert_eq!(count(vec![item(2000), item(2000), item(900)]), 2);
     }
 
     #[test]

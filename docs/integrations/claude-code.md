@@ -23,7 +23,7 @@ Three entries in `~/.claude/settings.json` under `hooks`:
 
 | Claude Code event | Runs | Does |
 |---|---|---|
-| `SessionStart` | `uteke hook-run session-start` | Recalls memories for the project (the last part of the session's `cwd`) as a budgeted context pack and prints them inside a `<uteke-stored-data>` block, marked as reference data; Claude Code adds that output to the context. Prints nothing when nothing matches. |
+| `SessionStart` | `uteke hook-run session-start` | Recalls memories for the project (the last part of the session's `cwd`) as a budgeted context pack and prints them inside a `<uteke-stored-data>` block, marked as reference data; Claude Code adds that output to the context. Only memories that name the project (text, title, tag or room) or are close enough in meaning (`[recall] min_score_strict`) are shown. Prints nothing when nothing matches. |
 | `UserPromptSubmit` | `uteke hook-run prompt` | Queues the prompt as a `user` turn (`uteke capture`). With `[hooks] prompt_recall = true` it also recalls memories that match the prompt (see [Recall on every prompt](#recall-on-every-prompt)). |
 | `Stop` | `uteke hook-run stop` | Queues `last_assistant_message` as an `assistant` turn. |
 

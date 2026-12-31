@@ -236,10 +236,12 @@ pub(crate) fn render(cli: &Cli, args: &RecallArgs<'_>, output: RecallOutput, min
                 } else if min_score > 0.0 {
                     println!("No matching results found.");
                     println!("(min_score threshold: {:.2})", min_score);
+                    print_strict_note(args);
                 } else if args.context {
                     println!("{}", format_context(args.query, &[]));
                 } else {
                     println!("No matching results found.");
+                    print_strict_note(args);
                 }
             } else if args.context {
                 // The same layout as the memory-only path (#1642).
@@ -311,10 +313,12 @@ pub(crate) fn render(cli: &Cli, args: &RecallArgs<'_>, output: RecallOutput, min
                 } else if min_score > 0.0 {
                     println!("No matching memories found.");
                     println!("(min_score threshold: {:.2})", min_score);
+                    print_strict_note(args);
                 } else if args.context {
                     println!("{}", format_context(args.query, &[]));
                 } else {
                     println!("No matching memories found.");
+                    print_strict_note(args);
                 }
             } else if args.context {
                 let rows: Vec<ContextRow<'_>> = results
@@ -348,6 +352,18 @@ pub(crate) fn render(cli: &Cli, args: &RecallArgs<'_>, output: RecallOutput, min
                 output::print_recall_human(&results);
             }
         }
+    }
+}
+
+/// Say what `--strict` leaves out when nothing is left: a match found by its
+/// words only has no similarity to compare, so it is dropped however well it
+/// fits (#1887).
+fn print_strict_note(args: &RecallArgs<'_>) {
+    if args.strict {
+        println!(
+            "(--strict keeps memories with a high enough similarity; keyword-only matches and \
+             documents have none. Try again without --strict.)"
+        );
     }
 }
 

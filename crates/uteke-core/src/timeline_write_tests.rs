@@ -78,6 +78,23 @@ fn a_content_update_refreshes_the_hash_and_links_it_in_an_updated_event() {
     assert_eq!(events_of(&u, &id, "updated").len(), 2);
 }
 
+/// #1887: the vector of an edited memory is in SQLite too, so a rebuild of the
+/// index does not bring back the vector of the old text.
+#[test]
+fn a_rebuild_keeps_the_vector_of_an_edited_memory() {
+    let u = crate::test_support::open_keyword();
+    let id = u.remember("the old billing text", &[], None, None).unwrap();
+    let new = "quartz meridian orchid";
+    u.update_memory(&id, Some(new), None, None, None, None, None)
+        .unwrap();
+    let expected = u.embed_text(new).unwrap();
+    assert_eq!(u.get_by_id(&id).unwrap().unwrap().embedding, expected);
+    u.repair().unwrap();
+    let hit = u.index.read().unwrap().search(&expected, 1, 50);
+    // Near zero, not zero: the vecq backend stores vectors quantized.
+    assert!(hit[0].1.abs() < 0.05, "distance {}", hit[0].1);
+}
+
 #[test]
 fn an_update_without_a_content_change_leaves_hash_and_timeline_alone() {
     let u = open_keyword();
