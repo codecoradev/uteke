@@ -49,6 +49,13 @@ pub trait Embedder: Send + Sync {
         format!("{}:{}", self.name(), self.dims())
     }
 
+    /// Load what the first `embed` would load (the ONNX session and
+    /// tokenizer), so that call is fast. Nothing to do for a backend without a
+    /// local model.
+    fn load(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// The model behind the vectors, for telling whether two sets of vectors
     /// can be compared (#1842). Unlike [`Embedder::identity`] it does not name
     /// the endpoint or a fallback: moving a server does not make vectors stale.
@@ -68,4 +75,15 @@ pub trait Embedder: Send + Sync {
     fn caches_results(&self) -> bool {
         false
     }
+}
+
+/// Where the ONNX backend finds its files. An empty field falls back to the
+/// environment (`UTEKE_HOME`, `ORT_LIB_PATH`), then to the default (#1855).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OnnxPaths {
+    /// The uteke home; the model lives in `<home>/models`.
+    pub home: Option<std::path::PathBuf>,
+    /// The ONNX Runtime library file, or its directory. The library is loaded
+    /// once per process: the first engine that loads a model decides.
+    pub ort_lib: Option<std::path::PathBuf>,
 }

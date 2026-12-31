@@ -146,7 +146,11 @@ impl crate::Uteke {
         });
 
         // 6. Embedding model
-        let model_dir = match uteke_home() {
+        let home = match &self.onnx_paths.home {
+            Some(home) => Ok(home.clone()),
+            None => uteke_home(),
+        };
+        let model_dir = match home {
             Ok(p) => p.join("models").join("embeddinggemma-q4"),
             Err(_) => {
                 checks.push(DoctorCheck {
@@ -468,13 +472,12 @@ impl crate::Uteke {
     }
 
     fn current_embedder_dims(&self) -> Option<usize> {
-        self.embedder.lock().ok()?.as_ref().map(|b| b.dims())
+        self.embedder.get().ok().map(|b| b.dims())
     }
 
     /// The identity of the currently-initialized embedder, if any (#1842).
-    fn current_embedder_identity(&self) -> Option<String> {
-        let guard = self.embedder.lock().ok()?;
-        guard.as_ref().map(|b| b.model_identity())
+    pub(crate) fn current_embedder_identity(&self) -> Option<String> {
+        self.embedder.get().ok().map(|b| b.model_identity())
     }
 
     /// Record the current embedder identity as the producer of this store's
