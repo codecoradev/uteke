@@ -15,7 +15,7 @@ cargo test -p atlas-protocol
 
 ## Results
 
-A row passes only when every check in it passes. **3 of 29 rows pass.** The failures are findings; nothing was fixed or left out to make a row pass.
+A row passes only when every check in it passes. **4 of 29 rows pass.** The failures are findings; no check was left out to make a row pass. The first run (#1882) passed 3; #1911 then stopped capture from bringing a forgotten text back.
 
 ### `deletion.absent_after_reindex_and_restart`
 
@@ -23,10 +23,12 @@ A row passes only when every check in it passes. **3 of 29 rows pass.** The fail
 
 | Deleted with | Gone from recall | Fed again by capture | by `import` | by `remember` | by a document | Gone from every store |
 |---|---|---|---|---|---|---|
-| `forget` (default) | yes | comes back | stays gone | comes back | comes back | no |
+| `forget` (default) | yes | stays gone | stays gone | comes back | comes back | no |
 | `forget --reason wrong` | yes | stays gone | stays gone | stays gone | comes back | no |
-| hard delete | yes | comes back | comes back | comes back | comes back | no |
+| hard delete | yes | stays gone | comes back | comes back | comes back | no |
 | hard delete, `--reason wrong` | yes | stays gone | stays gone | stays gone | comes back | no |
+
+After a plain forget, `remember` and an import after a hard delete bring the text back on purpose: only `--reason wrong` refuses the value itself (owner decision, #1597).
 
 The deletion is always in the audit trail, and the trail never repeats the text. With `--reason wrong`, and nothing but memories fed back, the text is still reachable in:
 
@@ -53,7 +55,7 @@ The fourth shape, a value that was true for a while, is corrected by setting `va
 
 ### `correction.retraction_without_replacement`
 
-Passes with `forget --reason wrong`. With a plain `forget` the value comes back when its source is fed again.
+Passes with `forget --reason wrong` and with a plain `forget`.
 
 ## How to trust a pass
 

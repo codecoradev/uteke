@@ -41,6 +41,7 @@ pub const SECTIONS: &[&str] = &[
     "document_chunks",
     "timeline_events",
     "rejected_values",
+    "forgotten_values",
 ];
 
 impl crate::Uteke {
@@ -88,6 +89,7 @@ impl crate::Uteke {
                 "documents" => "SELECT COUNT(*) FROM documents",
                 "document_chunks" => "SELECT COUNT(*) FROM document_chunks",
                 "rejected_values" => "SELECT COUNT(*) FROM rejected_values",
+                "forgotten_values" => "SELECT COUNT(*) FROM forgotten_values",
                 _ => unreachable!("unknown export section: {s}"),
             };
             let count: i64 = conn.query_row(count_sql, [], |r| r.get(0)).unwrap_or(0);
@@ -286,6 +288,15 @@ impl crate::Uteke {
             );
         }
 
+        // Marks of forgotten texts (#1911): capture in the moved store does not
+        // bring them back either.
+        for mark in self.forgotten_marks()? {
+            let mut v = serde_json::to_value(&mark)
+                .map_err(|e| Error::db_msg(format!("dump forgotten_value serialize: {e}")))?;
+            v["type"] = serde_json::json!("forgotten_value");
+            lines.push(v.to_string());
+        }
+
         // documents (full content) + document_chunks (content for re-chunking).
         {
             let mut stmt = conn
@@ -415,6 +426,7 @@ impl crate::Uteke {
         // restored after both (#1846).
         let mut pending_memory_document_edges: Vec<serde_json::Value> = Vec::new();
         let mut tombstones: Vec<crate::Tombstone> = Vec::new();
+        let mut forgotten: Vec<crate::forgotten::Mark> = Vec::new();
         let mut rest: Vec<serde_json::Value> = Vec::new();
 
         for line in input.lines().filter(|l| !l.trim().is_empty()) {
@@ -438,6 +450,11 @@ impl crate::Uteke {
                         tombstones.push(t);
                     }
                 }
+                "forgotten_value" => {
+                    if let Ok(mark) = serde_json::from_value(v) {
+                        forgotten.push(mark);
+                    }
+                }
                 _ => rest.push(v),
             }
         }
@@ -448,6 +465,10 @@ impl crate::Uteke {
         let restored = crate::tombstone::insert_all(conn, &tombstones)?;
         if restored > 0 {
             *counts.entry("rejected_values".into()).or_default() += restored;
+        }
+        let restored = crate::forgotten::insert_all(conn, &forgotten)?;
+        if restored > 0 {
+            *counts.entry("forgotten_values".into()).or_default() += restored;
         }
         // Ids of skipped rows: their room links, edges and timeline events are
         // skipped too (the junctions have a foreign key on memories), and a
@@ -517,6 +538,10 @@ impl crate::Uteke {
                 *counts.entry("memories".into()).or_default() += n;
             }
         }
+
+        // A text that is live now, from the bundle or from this store, is not
+        // forgotten (#1911).
+        crate::forgotten::clear_live(conn)?;
 
         // rooms + junctions + memory_edges + timeline (all FK-safe now).
         for v in &rest {

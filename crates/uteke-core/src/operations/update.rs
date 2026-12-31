@@ -193,6 +193,9 @@ impl crate::Uteke {
         }
 
         self.record_redaction(id, &redactions);
+        if let Some(c) = content {
+            self.clear_forgotten(c, &existing.namespace);
+        }
 
         // Invalidate recall cache for the memory's namespace
         self.recall_cache.invalidate_namespace(&existing.namespace);

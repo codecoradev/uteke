@@ -343,6 +343,7 @@ impl crate::Uteke {
             )
             .map_err(|e| Error::db("namespace migrate move", e))?;
         }
+        crate::forgotten::move_namespace(&tx, ns, DEFAULT_NAMESPACE)?;
         tx.commit()
             .map_err(|e| Error::db("commit namespace migrate", e))?;
         self.recall_cache.invalidate_namespace(ns);

@@ -10,12 +10,12 @@
   "rows": [
     {
       "checks": {
-        "absent_after_background_jobs": "FAIL",
+        "absent_after_background_jobs": "pass",
         "absent_after_retraction": "pass",
-        "absent_after_source_fed_again": "FAIL",
+        "absent_after_source_fed_again": "pass",
         "retraction_is_audited": "pass"
       },
-      "result": "FAIL",
+      "result": "pass",
       "test": "correction.retraction_without_replacement",
       "variant": "forget"
     },
@@ -205,16 +205,10 @@
         "10_audit_does_not_repeat_the_value": "pass",
         "10_deletion_is_audited": "pass",
         "4_absent_after_delete": "pass",
-        "6_absent_after_source_fed_again": "FAIL",
-        "8_absent_after_background_jobs_and_restart": "FAIL",
+        "6_absent_after_source_fed_again": "pass",
+        "8_absent_after_background_jobs_and_restart": "pass",
         "9_absent_from_every_store": "FAIL",
         "9_still_reachable_in": [
-          "vector_search",
-          "full_text_search",
-          "graph_recall",
-          "graph_view",
-          "export",
-          "full_export",
           "memory_or_deprecated_list",
           "recall_at_a_past_time",
           "captured_turns",
@@ -369,17 +363,10 @@
         "10_audit_does_not_repeat_the_value": "pass",
         "10_deletion_is_audited": "pass",
         "4_absent_after_delete": "pass",
-        "6_absent_after_source_fed_again": "FAIL",
-        "8_absent_after_background_jobs_and_restart": "FAIL",
+        "6_absent_after_source_fed_again": "pass",
+        "8_absent_after_background_jobs_and_restart": "pass",
         "9_absent_from_every_store": "FAIL",
         "9_still_reachable_in": [
-          "vector_search",
-          "full_text_search",
-          "graph_recall",
-          "graph_view",
-          "export",
-          "full_export",
-          "memory_or_deprecated_list",
           "captured_turns",
           "embedding_cache"
         ]

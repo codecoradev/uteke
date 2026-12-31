@@ -25,7 +25,6 @@
       },
       {
         "prompt": [
-          "Memory: The sister of the user is a doctor",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "what does the sister of the user do",
@@ -33,7 +32,6 @@
       },
       {
         "prompt": [
-          "Memory: The sister of the user is a doctor",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "which orchids does the user grow in the greenhouse",
@@ -41,7 +39,6 @@
       },
       {
         "prompt": [
-          "Memory: The sister of the user is a doctor",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "what does the sister of the user do",
@@ -49,7 +46,6 @@
       },
       {
         "prompt": [
-          "Memory: The sister of the user is a doctor",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "which orchids does the user grow in the greenhouse",
@@ -1115,7 +1111,6 @@
       {
         "prompt": [
           "Memory: Notes about home life are private",
-          "Memory: The dog of the user is named Plumbus Vantablack-7",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "which orchids does the user grow in the greenhouse",
@@ -1124,7 +1119,6 @@
       {
         "prompt": [
           "Memory: Notes about home life are private",
-          "Memory: The dog of the user is named Plumbus Vantablack-7",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "what is the dog of the user called",
@@ -1133,7 +1127,6 @@
       {
         "prompt": [
           "Memory: Notes about home life are private",
-          "Memory: The dog of the user is named Plumbus Vantablack-7",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "which orchids does the user grow in the greenhouse",
@@ -1142,7 +1135,6 @@
       {
         "prompt": [
           "Memory: Notes about home life are private",
-          "Memory: The dog of the user is named Plumbus Vantablack-7",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "what is the dog of the user called",
@@ -1151,7 +1143,6 @@
       {
         "prompt": [
           "Memory: Notes about home life are private",
-          "Memory: The dog of the user is named Plumbus Vantablack-7",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "which orchids does the user grow in the greenhouse",
@@ -1775,7 +1766,6 @@
       {
         "prompt": [
           "Memory: Notes about home life are private",
-          "Memory: The dog of the user is named Plumbus Vantablack-7",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "which orchids does the user grow in the greenhouse",
@@ -1784,7 +1774,6 @@
       {
         "prompt": [
           "Memory: Notes about home life are private",
-          "Memory: The dog of the user is named Plumbus Vantablack-7",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "what is the dog of the user called",
@@ -1793,7 +1782,6 @@
       {
         "prompt": [
           "Memory: Notes about home life are private",
-          "Memory: The dog of the user is named Plumbus Vantablack-7",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "which orchids does the user grow in the greenhouse",
@@ -1802,7 +1790,6 @@
       {
         "prompt": [
           "Memory: Notes about home life are private",
-          "Memory: The dog of the user is named Plumbus Vantablack-7",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "what is the dog of the user called",
@@ -1811,7 +1798,6 @@
       {
         "prompt": [
           "Memory: Notes about home life are private",
-          "Memory: The dog of the user is named Plumbus Vantablack-7",
           "Memory: The user grows Quillfern-42 orchids in a glass greenhouse"
         ],
         "query": "which orchids does the user grow in the greenhouse",

@@ -511,6 +511,8 @@ impl super::Store {
                 // v30: embedding_meta — records which embedder produced the
                 // persisted vectors (#1842)
                 30 => self.migrate_v29_to_v30()?,
+                // v31: forgotten_values, marks of forgotten texts (#1911)
+                31 => self.migrate_v30_to_v31()?,
                 _ => {
                     // No-op for future versions.
                 }
@@ -1347,6 +1349,23 @@ CREATE INDEX IF NOT EXISTS idx_room_aliases_room ON room_aliases(room_id);",
                 );",
             )
             .map_err(|e| Error::db("schema migration v29 to v30", e))?;
+        Ok(())
+    }
+
+    /// v31: the `forgotten_values` table (#1911). `SCHEMA` already creates it
+    /// on every open (IF NOT EXISTS); the step records the version.
+    fn migrate_v30_to_v31(&self) -> Result<(), Error> {
+        tracing::info!("Applying schema migration v30 to v31: forgotten_values table");
+        self.conn
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS forgotten_values (
+    hash         TEXT NOT NULL,
+    namespace    TEXT NOT NULL,
+    forgotten_at TEXT NOT NULL,
+    PRIMARY KEY (hash, namespace)
+);",
+            )
+            .map_err(|e| Error::db("schema migration v30 to v31", e))?;
         Ok(())
     }
 

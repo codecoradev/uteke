@@ -7,7 +7,14 @@ impl crate::Uteke {
     ///
     /// Holds the index write lock for the entire operation to prevent
     /// concurrent processes from reading a partially-updated index (#621).
+    ///
+    /// Leaves a mark, so capture does not store the same text again (#1911).
     pub fn forget(&self, id: &str) -> Result<(), Error> {
+        self.mark_forgotten(&[id])?;
+        self.forget_unmarked(id)
+    }
+
+    fn forget_unmarked(&self, id: &str) -> Result<(), Error> {
         // When soft_delete_only is enabled (default), redirect to soft-delete (#932).
         if self.lifecycle_config.soft_delete_only {
             return self.soft_forget(id, "user forget() — soft-delete via lifecycle config");
@@ -56,15 +63,17 @@ impl crate::Uteke {
     /// Forget a memory with an optional reason (#1597). The reason `wrong` (or
     /// `wrong: <note>`) also records a rejected-value tombstone, so the same
     /// text cannot be written again; any other reason is kept on the
-    /// deprecation. Without a reason this is [`Self::forget`].
+    /// deprecation and leaves the mark of [`Self::forget`], as no reason does.
     pub fn forget_with_reason(&self, id: &str, reason: Option<&str>) -> Result<(), Error> {
         let reason = reason.map(str::trim).filter(|r| !r.is_empty());
         if let Some(r) = reason.filter(|r| crate::tombstone::is_wrong_reason(r)) {
             self.record_tombstone(id, r)?;
+        } else {
+            self.mark_forgotten(&[id])?;
         }
         match reason {
             Some(r) if self.lifecycle_config.soft_delete_only => self.soft_forget(id, r),
-            _ => self.forget(id),
+            _ => self.forget_unmarked(id),
         }
     }
 
@@ -124,6 +133,9 @@ impl crate::Uteke {
         {
             tracing::warn!("Failed to remove the tombstone of {id} on promote: {e}");
         }
+        if let Some(m) = self.store.get_by_id(id).ok().flatten() {
+            self.clear_forgotten(&m.content, &m.namespace);
+        }
         // Re-add to vector index.
         if let Some(memory) = self.store.get_by_id(id).ok().flatten() {
             if !memory.embedding.is_empty() {
@@ -151,11 +163,13 @@ impl crate::Uteke {
     }
 
     /// Bulk delete memories by tag. Hard or soft-delete based on lifecycle config (#932).
+    /// Leaves the marks of [`Self::forget`].
     pub fn bulk_forget_by_tag(
         &self,
         tag: &str,
         namespace: Option<&str>,
     ) -> Result<BulkDeleteResult, Error> {
+        self.mark_forgotten(&self.store.find_ids_by_tag(tag, namespace)?)?;
         if self.lifecycle_config.soft_delete_only {
             let ids = self.store.find_ids_by_tag(tag, namespace)?;
             let reason = self.privacy_config.mask_note(&format!(
