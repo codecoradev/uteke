@@ -14,6 +14,10 @@ Checks, from the repository root:
    `NN.N% recall@5 on LongMemEval-S`) equals the
    `recall_any@5_full500` claim of a receipt: changing the number without a
    receipt fails here.
+4. The Uteke column of the README comparison table (470 answerable questions),
+   the badge and the strict figure of all 500 questions equal the summary of the
+   newest receipt, in README.md and README.id.md (#1889). So a new receipt fails
+   here until both files carry its numbers.
 
 Standard library only. Exit status 1 with one line per problem.
 """
@@ -89,6 +93,57 @@ def benchmark_section(readme):
     return readme[start : end if end > 0 else len(readme)]
 
 
+def published_numbers(text):
+    """What a README publishes about the newest run, as `label -> "98.3"`.
+
+    The Indonesian README writes a decimal comma. `None` = not found.
+    """
+    number = r"(\d+[.,]\d)%"
+    patterns = {
+        "badge, any@5 of all 500": r"recall@5-(\d+\.\d)%25",
+        "table, any@5 of 470": r"^\| \*\*recall_any@5\*\*[^|]*\| \*\*" + number,
+        "table, strict@5 of 470": r"^\| \*\*strict recall_all@5\*\*[^|]*\| \*\*" + number,
+        "sentence below the table, strict@5 of all 500": r"\(strict: " + number + r"\)",
+    }
+    found = {}
+    for label, pattern in patterns.items():
+        m = re.search(pattern, text, re.M)
+        found[label] = m.group(1).replace(",", ".") if m else None
+    return found
+
+
+def check_published(name, text, summary, run, problems):
+    """Compare one README with the summary of the newest receipt."""
+    def percent(part, metric):
+        # The summary is rounded to 4 decimals: back to the count first, so the
+        # percentage is not rounded twice.
+        n = summary[part]["n"]
+        return f"{round(summary[part][metric] * n) / n * 100:.1f}"
+
+    want = {
+        "badge, any@5 of all 500": percent("full500", "recall_any@5"),
+        "table, any@5 of 470": percent("answerable", "recall_any@5"),
+        "table, strict@5 of 470": percent("answerable", "recall_all@5"),
+        "sentence below the table, strict@5 of all 500": percent("full500", "recall_all@5"),
+    }
+    for label, shown in published_numbers(text).items():
+        expected = want[label]
+        if shown is None:
+            problems.append(f"{name}: benchmark number not found ({label}); update it or this check")
+        elif shown != expected:
+            problems.append(f"{name}: {label} says {shown}%, {run}/summary.json says {expected}%: update {name}")
+
+
+def newest_run(names):
+    """The LongMemEval receipt of the highest release (`vX.Y.Z-...`)."""
+    versions = {}
+    for name in names:
+        m = re.search(r"longmemeval/receipts/v(\d+)\.(\d+)\.(\d+)-default-500q$", name)
+        if m:
+            versions[tuple(map(int, m.groups()))] = name
+    return versions[max(versions)] if versions else None
+
+
 def main():
     problems = []
     receipts = {}
@@ -121,11 +176,19 @@ def main():
                 f"(receipts say: {', '.join(sorted(backed)) or 'none'})"
             )
 
+    run = newest_run(receipts)
+    if run is None:
+        problems.append("no v*-default-500q LongMemEval receipt to compare the READMEs with")
+    else:
+        summary = json.loads((ROOT / run / "summary.json").read_text())
+        for name in ("README.md", "README.id.md"):
+            check_published(name, (ROOT / name).read_text(), summary, run, problems)
+
     for p in problems:
         print(f"::error::{p}" if len(sys.argv) > 1 and sys.argv[1] == "--github" else f"error: {p}")
     if problems:
         sys.exit(1)
-    print(f"ok: {len(receipts)} receipt(s) verified; README headline is backed")
+    print(f"ok: {len(receipts)} receipt(s) verified; README numbers match")
 
 
 if __name__ == "__main__":
