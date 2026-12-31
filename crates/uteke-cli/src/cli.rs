@@ -389,6 +389,12 @@ pub enum Commands {
         /// the CPU to other work (#1608).
         #[arg(long, requires = "reembed", default_value_t = 0)]
         pause_ms: u64,
+
+        /// With --reembed: replace the vector of every memory and document
+        /// chunk, not just the missing ones (#1842). Use it after changing the
+        /// embedding model (see `uteke doctor`). Stop uteke-serve first.
+        #[arg(long, requires = "reembed", conflicts_with = "limit")]
+        force: bool,
     },
     /// Export all memories to JSONL file (no embeddings — portable)
     Export {

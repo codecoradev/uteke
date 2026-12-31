@@ -1218,6 +1218,7 @@ mod defer_embedding_tests {
         let limited = ReembedOptions {
             limit: Some(2),
             pause: std::time::Duration::ZERO,
+            ..Default::default()
         };
         let first = u.reembed_missing_with(limited).unwrap();
         assert_eq!(
@@ -1253,6 +1254,7 @@ mod defer_embedding_tests {
             .reembed_missing_with(ReembedOptions {
                 limit: Some(0),
                 pause: std::time::Duration::ZERO,
+                ..Default::default()
             })
             .unwrap();
         assert_eq!((r.reembedded, r.remaining), (0, 1));
@@ -1317,6 +1319,7 @@ mod defer_embedding_tests {
         let one = ReembedOptions {
             limit: Some(1),
             pause: std::time::Duration::ZERO,
+            ..Default::default()
         };
         let r = u.reembed_missing_with(one).unwrap();
         assert_eq!((r.failed, r.reembedded, r.remaining), (2, 1, 0));
@@ -1340,6 +1343,7 @@ mod defer_embedding_tests {
             .reembed_missing_with(ReembedOptions {
                 limit: Some(1),
                 pause: std::time::Duration::ZERO,
+                ..Default::default()
             })
             .unwrap();
         assert_eq!((r.reembedded, r.chunks_reembedded), (1, 0));

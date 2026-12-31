@@ -20,6 +20,15 @@ pub fn detect_content_type(content: &str) -> &'static str {
     }
 }
 
+/// The text a memory is embedded as: JSON is flattened first.
+pub(crate) fn embedding_text(content: &str) -> String {
+    if detect_content_type(content) == "json" {
+        flatten_json_for_embedding(content)
+    } else {
+        content.to_string()
+    }
+}
+
 /// Flatten JSON content to a text representation for embedding.
 /// Example: `{"name": "Alice", "role": "CTO"}` → "name: Alice, role: CTO"
 pub(crate) fn flatten_json_for_embedding(content: &str) -> String {
@@ -768,6 +777,105 @@ impl super::Store {
             }
         }
         Ok(memories)
+    }
+
+    /// `(id, content)` of every memory, deprecated ones included (#1842).
+    pub(crate) fn all_memory_texts(&self) -> Result<Vec<(String, String)>, Error> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, content FROM memories ORDER BY created_at")
+            .map_err(|e| Error::db("prepare memory texts", e))?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(|e| Error::db("read memory texts", e))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| Error::db("read memory texts", e))
+    }
+
+    /// Store the vector of `content` and touch nothing else. `false` when the
+    /// memory is gone or its text is another one by now.
+    pub(crate) fn set_memory_embedding(
+        &self,
+        id: &str,
+        content: &str,
+        embedding: &[f32],
+    ) -> Result<bool, Error> {
+        self.conn
+            .execute(
+                "UPDATE memories SET embedding = ?1 WHERE id = ?2 AND content = ?3",
+                params![serialize_embedding(embedding), id, content],
+            )
+            .map(|rows| rows > 0)
+            .map_err(|e| Error::db("set memory embedding", e))
+    }
+
+    /// The recorded embedding identity — what produced the persisted vectors
+    /// (#1842). `None` for stores predating the fingerprint (identity
+    /// unknown; doctor reports it as such until the first
+    /// `repair --reembed --force` stamps it).
+    pub fn embedding_identity(&self) -> Result<Option<String>, Error> {
+        self.conn
+            .query_row(
+                "SELECT value FROM embedding_meta WHERE key = 'identity'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .map(Some)
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                e => Err(Error::db("read embedding identity", e)),
+            })
+    }
+
+    /// Record the embedding identity of the vectors in this store (#1842).
+    pub fn set_embedding_identity(&self, identity: &str) -> Result<(), Error> {
+        self.conn
+            .execute(
+                "INSERT INTO embedding_meta (key, value, updated_at) \
+                 VALUES ('identity', ?1, strftime('%Y-%m-%dT%H:%M:%fZ','now')) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![identity],
+            )
+            .map(|_| ())
+            .map_err(|e| Error::db("write embedding identity", e))
+    }
+
+    /// Whether ANY persisted vector exists (memories or document chunks).
+    /// A store without vectors is fresh: the first embedder that builds
+    /// stamps its identity (#1842). EXISTS probes, not COUNTs — this runs
+    /// on every open and must not scan every embedding BLOB on populated
+    /// stores.
+    pub fn has_persisted_vectors(&self) -> Result<bool, Error> {
+        let has_memory_vector: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM memories WHERE embedding IS NOT NULL AND length(embedding) > 0)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| Error::db("probe persisted memory vectors", e))?;
+        let has_chunk_vector: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM document_chunks WHERE embedding IS NOT NULL AND length(embedding) > 0)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| Error::db("probe persisted chunk vectors", e))?;
+        Ok(has_memory_vector || has_chunk_vector)
+    }
+
+    /// Count live memories whose content exceeds `min_chars` characters —
+    /// a heuristic for entries that exceed the embedder's token context
+    /// and were truncated at embed time (#1842).
+    pub fn count_contents_over(&self, min_chars: i64) -> Result<i64, Error> {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM memories WHERE deprecated = 0 AND length(content) > ?1",
+                params![min_chars],
+                |row| row.get::<_, i64>(0),
+            )
+            .map_err(|e| Error::db("count long contents", e))
     }
 
     /// Count total memories, optionally filtered by namespace.

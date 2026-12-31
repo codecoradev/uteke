@@ -508,6 +508,9 @@ impl super::Store {
                 // v29: memory_document_edges, a provenance edge from a memory
                 // to the document it came from (#1846)
                 29 => self.migrate_v28_to_v29()?,
+                // v30: embedding_meta — records which embedder produced the
+                // persisted vectors (#1842)
+                30 => self.migrate_v29_to_v30()?,
                 _ => {
                     // No-op for future versions.
                 }
@@ -1323,6 +1326,27 @@ CREATE INDEX IF NOT EXISTS idx_room_aliases_room ON room_aliases(room_id);",
                 "#,
             )
             .map_err(|e| Error::db("schema migration v28 to v29", e))?;
+        Ok(())
+    }
+
+    /// v30: `embedding_meta` key/value table (#1842).
+    ///
+    /// Records which embedder produced the persisted vectors (identity
+    /// `<name>:<dims>`, the same string the embedding cache keys on). A model
+    /// swap that keeps the same dimensions cannot be caught by the dimension
+    /// guard, so doctor compares this identity against the current embedder
+    /// and points at `uteke repair --reembed --force` on a mismatch.
+    fn migrate_v29_to_v30(&self) -> Result<(), Error> {
+        tracing::info!("Applying schema migration v29 to v30: embedding_meta table");
+        self.conn
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS embedding_meta (\
+                    key TEXT PRIMARY KEY, \
+                    value TEXT NOT NULL, \
+                    updated_at TEXT NOT NULL\
+                );",
+            )
+            .map_err(|e| Error::db("schema migration v29 to v30", e))?;
         Ok(())
     }
 

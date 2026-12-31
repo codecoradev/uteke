@@ -190,6 +190,14 @@ impl Embedder for CachingEmbedder {
         self.inner.name()
     }
 
+    fn embed_primary(&self, text: &str) -> Result<Vec<f32>, Error> {
+        self.inner.embed_primary(text)
+    }
+
+    fn model_identity(&self) -> String {
+        self.inner.model_identity()
+    }
+
     fn identity(&self) -> String {
         self.inner.identity()
     }

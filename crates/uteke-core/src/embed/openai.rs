@@ -158,6 +158,10 @@ impl Embedder for OpenAiEmbedder {
         "openai"
     }
 
+    fn model_identity(&self) -> String {
+        format!("openai:{}:{}", self.model, self.dims)
+    }
+
     fn identity(&self) -> String {
         format!(
             "openai:{}:{}:{}",
