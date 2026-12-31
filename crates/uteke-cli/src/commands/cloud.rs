@@ -44,7 +44,8 @@ pub(crate) enum CloudDecision {
 pub(crate) mod skill_cloud;
 
 #[path = "cloud_wire.rs"]
-pub(crate) mod wire;
+mod wire;
+pub(crate) use wire::root as remote_root;
 
 pub(crate) struct CloudTarget {
     pub(crate) base_url: String,
