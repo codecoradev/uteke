@@ -95,6 +95,8 @@
   2026-12-08 (contract change history, `kontrak-core-cloud`; Uteke Cloud issue #837), so their answer
   shape stays compatible with Uteke Cloud. Nothing changes in what they return; `docs/core-contract.json`
   is regenerated. Writing stays out of the contract: `skill index`, `approve` and `record` are not routes.
+- Dependency updates, replacing the dependabot PRs #1869 and #1910: rusqlite 0.44 (bundled SQLite 3.55.0), serde,
+  toml, uuid, chrono, thiserror, tracing, which, tar, yaml-rust2 and rcgen (tests only).
 
 ### Fixed
 - **A forgotten memory no longer comes back when capture sees its source again (#1911)** - `forget <id>` and
