@@ -202,7 +202,7 @@ An independent local re-run (2026-09-01) of 108 of the 500 questions on a 4-core
 |-----------|---------|
 | Hardware | Oracle Cloud ARM (Ampere A1, 4 vCPU, 24GB RAM) |
 | OS | Linux 6.8.0 (aarch64) |
-| Rust | 1.85+ |
+| Rust | 1.92+ |
 | Embedding | EmbeddingGemma Q4, 768d, ONNX Runtime CPU |
 | Uteke | v0.16.0 validation + v0.17.0 re-validation (2026-09-09) + v0.19.0 re-validation (2026-09-29), all full 500 questions; perf table re-verified on v0.17.0 |
 

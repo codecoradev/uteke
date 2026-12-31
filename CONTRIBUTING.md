@@ -16,7 +16,7 @@ This is normal for a solo project. A "no" on a PR is not personal.
 ## Quick start
 
 ```bash
-# Prerequisites: Rust 1.85+ (via https://rustup.rs), Git
+# Prerequisites: Rust 1.92+ (via https://rustup.rs), Git
 git clone https://github.com/codecoradev/uteke.git
 cd uteke
 cargo build --workspace

@@ -85,6 +85,9 @@
   when they match. Both use `UTEKE_BASE_URL` and `UTEKE_CLOUD_TOKEN` and never open the local store.
 
 ### Changed
+- **Building from source needs Rust 1.92, and the docs now say so** - They said 1.85, but the ONNX Runtime crate already
+  required 1.92, so cargo refused an older compiler. The released binaries and the `uteke-privacy` crate (still 1.85)
+  are not affected.
 
 - **Each MCP tool is declared in one place (#1755)** - `uteke-mcp` has one table with a row per tool: name, schema,
   handler, whether a read-only token may use it, whether its result is fenced. The code is split by tool family.

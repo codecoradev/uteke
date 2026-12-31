@@ -694,7 +694,7 @@ fn download_hf_file_once(
                 .and_then(|v| v.checked_div(total_size))
             {
                 let pct = pct as u8;
-                if pct != last_pct && pct % 10 == 0 {
+                if pct != last_pct && pct.is_multiple_of(10) {
                     eprintln!(
                         "  {file_name}: {pct}% ({}/{} bytes)",
                         downloaded, total_size

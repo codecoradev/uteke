@@ -10,7 +10,7 @@ the computer tell you the truth yourself. Three budgets, pick one:
 | ~1 hour | [Run a real subset locally](#2-run-a-real-subset-locally-50-questions) | ~1-2 h | $0 |
 | ~$10 | [Full 500-question run](#3-full-500-question-run-modal-or-any-linux-box) | ~3 h | ~$5-10 Modal credits |
 
-**What you need:** a machine with `cargo` (Rust 1.85+), Python 3.10+, and ~4 GB free
+**What you need:** a machine with `cargo` (Rust 1.92+), Python 3.10+, and ~4 GB free
 disk. The embedding model (~200 MB) downloads once on first run. Everything else is
 in this repo.
 

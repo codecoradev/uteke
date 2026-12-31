@@ -701,14 +701,16 @@ pub(crate) fn serialize_embedding(embedding: &[f32]) -> Vec<u8> {
 
 /// Deserialize an embedding vector from a byte blob.
 pub(super) fn deserialize_embedding(blob: &[u8]) -> Vec<f32> {
-    if blob.len() % 4 != 0 {
+    if !blob.len().is_multiple_of(4) {
         tracing::warn!(
             "Embedding blob length ({}) is not a multiple of 4, trailing bytes will be skipped",
             blob.len()
         );
     }
-    blob.chunks_exact(4)
-        .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+    blob.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|chunk| f32::from_le_bytes(*chunk))
         .collect()
 }
 
