@@ -56,6 +56,19 @@ pub trait Embedder: Send + Sync {
         Ok(())
     }
 
+    /// The model behind the vectors, for telling whether two sets of vectors
+    /// can be compared (#1842). Unlike [`Embedder::identity`] it does not name
+    /// the endpoint or a fallback: moving a server does not make vectors stale.
+    fn model_identity(&self) -> String {
+        format!("{}:{}", self.name(), self.dims())
+    }
+
+    /// [`Embedder::embed`] by the model that [`Embedder::model_identity`] names,
+    /// never by a fallback or from a cache.
+    fn embed_primary(&self, text: &str) -> Result<Vec<f32>, crate::Error> {
+        self.embed(text)
+    }
+
     /// Whether `embed` remembers its results, so a second call for the same
     /// text is a cache hit. Only then is embedding ahead of time useful
     /// ([`crate::EmbeddingWarmer`]); otherwise it would just do the work twice.

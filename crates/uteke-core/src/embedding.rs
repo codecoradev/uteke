@@ -92,6 +92,26 @@ impl Uteke {
         self.with_embedder(|e| e.embed(text))
     }
 
+    /// Embed `text` with the configured model itself: no fallback, no cache
+    /// (which may hold the fallback's answer). For a pass that promises that
+    /// one model made every vector (#1842).
+    pub(crate) fn embed_with_primary(&self, text: &str) -> Result<Vec<f32>, Error> {
+        self.ensure_embedder()?;
+        self.with_embedder(|e| {
+            let vector = e.embed_primary(text)?;
+            // A server may answer with another width than the configured one.
+            if vector.len() != e.dims() {
+                return Err(Error::validation(format!(
+                    "the model returned a {}d vector, but {}d is configured; set `dims` to {}",
+                    vector.len(),
+                    e.dims(),
+                    vector.len()
+                )));
+            }
+            Ok(vector)
+        })
+    }
+
     /// The embedder's maximum sequence length, initialising it if needed.
     pub(crate) fn embedder_max_seq_len(&self) -> Result<usize, Error> {
         self.ensure_embedder()?;

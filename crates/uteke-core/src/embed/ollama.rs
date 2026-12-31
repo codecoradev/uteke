@@ -106,6 +106,10 @@ impl Embedder for OllamaEmbedder {
         "ollama"
     }
 
+    fn model_identity(&self) -> String {
+        format!("ollama:{}:{}", self.model, self.dims)
+    }
+
     fn identity(&self) -> String {
         format!(
             "ollama:{}:{}:{}",

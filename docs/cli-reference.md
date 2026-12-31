@@ -600,7 +600,7 @@ uteke recall "api design" --context
 | Flag | Description |
 |------|-------------|
 | `--min <score>` | Minimum score (default 0.0 since 0.17.x, #1223: fusion scores are rank-based, not cosine). `--min-score` is accepted as an alias (#1593) |
-| `--strict` | Confident matches only: keep a hit when its `similarity` (the vector-leg cosine) reaches `min_score_strict` (default 0.5). Hits found by full-text search only have no similarity and are dropped. `score` and `--min` are unchanged, and `--strict` works under every strategy (#1650). See [the floor benchmark](../benchmarks/internal/STRICT_FLOOR.md) |
+| `--strict` | Confident matches only: keep a hit when its `similarity` (the vector-leg cosine) reaches `min_score_strict` (default 0.5). Hits found by full-text search only have no similarity and are dropped; when nothing is left the human output says so. `score` and `--min` are unchanged, and `--strict` works under every strategy (#1650). See [the floor benchmark](../benchmarks/internal/STRICT_FLOOR.md) |
 | `--at <timestamp>` | Query memories at point in time (RFC3339), including those deprecated after it (#1598) |
 | `--history` | Deprecated, no effect: `--at` always includes memories deprecated after it. Needs `--at` |
 | `--related` | Follow relationship edges |
@@ -913,6 +913,23 @@ the file with `defer_embedding` (each call returns in seconds because no row is 
 the request, so a file larger than the body limit can be split into several calls), then run
 `uteke repair --reembed --limit N` on the server until nothing is left.
 
+### After changing the embedding model (`--reembed --force`)
+
+Vectors of two models cannot be compared, even when both have the same number of dimensions.
+The store therefore records which embedder made its vectors, and `uteke doctor` reports an
+error when the configured one is another. Stop `uteke-serve`, then re-embed everything once:
+
+```bash
+uteke repair --reembed --force
+```
+
+This replaces the vector of every memory and document chunk and nothing else, so on a large
+store it takes as long as importing it did. When the new model has another number of dimensions,
+uteke refuses to open the store; set `UTEKE_ALLOW_DIM_MISMATCH=1` for this one command. A run
+with a failed row reports it and does not count as complete: run it again. A store from before
+this check shows a warning in `uteke doctor` until the first complete run; if the model never
+changed, it can stay as it is.
+
 ### LLM fact extraction (`--extract`)
 
 Raw source material (chat transcripts, long notes, exported dumps) is noisy:
@@ -1220,7 +1237,7 @@ uteke guide
 | `uteke verify-checksums --binary <path>` | Verify binary integrity against SHA256 checksums |
 | `uteke repair` | Rebuild index from SQLite |
 | `uteke repair --rebuild` | Rebuild index from SQLite (explicit) |
-| `uteke repair --reembed` | Regenerate missing embeddings for memories without vectors (#906); `--limit N` stops after N rows were embedded and `--pause-ms MS` sleeps between rows (#1608) |
+| `uteke repair --reembed` | Regenerate missing embeddings for memories without vectors (#906); `--limit N` stops after N rows were embedded and `--pause-ms MS` sleeps between rows (#1608); `--force` re-embeds every row after a model change (#1842) |
 | `uteke namespace list` | List all namespaces with memory counts |
 | `uteke namespace stats <name>` | Show stats for a namespace |
 | `uteke namespace switch <name>` | Set default namespace in config |
@@ -1252,7 +1269,7 @@ RUST_LOG=info uteke-serve --port 8767
 
 When `[server] enabled = true` is set in config, the CLI auto-routes commands through the server. Falls back to local store if server is not running.
 
-`uteke recall` builds one request (`uteke_core::RecallRequest`) and runs it through the same entry point (`Uteke::run_recall`) as `POST /recall` and the MCP tool, so a local store and a server give the same answer to the same command. `--strategy`, `--explain`, `--pack`, `--type`, `--at`, `--entity`, `--category`, `--enrich`, `--min`, `--strict` and `--min-trust` travel in the request body; `--context` and `--content-format` only change how the answer is printed. Five flags have no field in `POST /recall` (adding one would change a CORE endpoint): `--salience`, `--recency`, `--related`, `--depth` and `--where`. A command that uses one of them runs against the local store instead of the server.
+`uteke recall` builds one request (`uteke_core::RecallRequest`) and runs it through the same entry point (`Uteke::run_recall`) as `POST /recall` and the MCP tool, so a local store and a server give the same answer to the same command. `--strategy`, `--explain`, `--pack`, `--type`, `--at`, `--entity`, `--category`, `--enrich`, `--min`, `--strict` and `--min-trust` travel in the request body; `--context` and `--content-format` only change how the answer is printed. Five flags have no field in `POST /recall` (adding one would change a CORE endpoint): `--salience`, `--recency`, `--related`, `--depth` and `--where`. A command that uses one of them runs against the local store instead of the server and prints a warning on stderr that names the flags.
 
 ### HTTP Endpoints
 
@@ -1533,7 +1550,7 @@ uteke skill lint ~/.claude/skills
 uteke skill lint                     # what the last index found, for the library
 ```
 
-Checks `SKILL.md`. Errors (the skill is invalid and cannot be approved): no or unclosed frontmatter, no `name`, a `name` that is not a slug or differs from the directory name, no `description` or one over 1024 characters. Warnings: an empty body, a `compatibility` over 500 characters. With a directory nothing is stored and no store is needed. The exit status is 1 when a skill is invalid or a directory unreadable.
+Checks `SKILL.md`. Errors (the skill is invalid and cannot be approved): no or unclosed frontmatter, no `name`, a `name` that is not a slug or differs from the directory name, no `description` or one over 1024 characters, a list as `name`, `description` or `compatibility`. Warnings: an empty body, a `compatibility` over 500 characters, a nested block that is not read. The frontmatter is a subset of YAML: `key: value` with plain or quoted values, `>` and `|` blocks, and lists of plain items (`- Read`, indented or not), read as one value joined with `, `. Any other nested block is skipped with a warning; `metadata` is skipped without one. With a directory nothing is stored and no store is needed. The exit status is 1 when a skill is invalid or a directory unreadable.
 
 ### `uteke skill approve`
 

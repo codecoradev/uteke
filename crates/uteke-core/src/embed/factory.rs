@@ -155,7 +155,7 @@ pub(crate) fn check_dims(
     if index_dims != backend_dims && !allow_mismatch {
         return Err(Error::Validation(format!(
             "Embedding dimension mismatch: index has {index_dims}d vectors but backend '{backend}' produces {backend_dims}d. \
-             Rebuild the index (`UTEKE_ALLOW_DIM_MISMATCH=1 uteke repair`) or switch backend."
+             Replace the vectors (`UTEKE_ALLOW_DIM_MISMATCH=1 uteke repair --reembed --force`) or switch backend."
         )));
     }
     Ok(())

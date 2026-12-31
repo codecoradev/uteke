@@ -2006,7 +2006,11 @@ impl crate::Uteke {
 
         let now = chrono::Utc::now().to_rfc3339();
         let reason_text = match reason {
-            Some(r) => format!("superseded by {new_id}: {r}"),
+            // Kept on the row and in both timeline events: filtered first (#1881).
+            Some(r) => format!(
+                "superseded by {new_id}: {}",
+                self.privacy_config.mask_note(r)
+            ),
             None => format!("superseded by {new_id}"),
         };
         let conn = self.graph_store();

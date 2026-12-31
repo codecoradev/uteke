@@ -380,3 +380,51 @@ fn skill_search_in_semantic_mode_fails_when_the_query_cannot_be_embedded() {
     let hybrid = u.skill_search("alpha", 3, "hybrid", false).unwrap();
     assert!(!hybrid.is_empty(), "hybrid falls back on the FTS list");
 }
+
+/// #1892: the `fts5` strategy scores by keyword rank. It read the column next
+/// to the rank, `recall_count`, so the most recalled hit scored 0.
+#[test]
+fn fts5_scores_by_keyword_rank_not_by_recall_count() {
+    for recalls in [0, 5] {
+        let u = crate::test_support::open_keyword();
+        let best = u
+            .remember("billing invoices are sent monthly", &[], None, None)
+            .unwrap();
+        for text in [
+            "invoices live in the shared drive",
+            "the drive holds invoices of last year",
+            "old invoices are kept for seven years",
+        ] {
+            u.remember(text, &[], None, None).unwrap();
+        }
+        u.graph_store()
+            .execute(
+                "UPDATE memories SET recall_count = ?1 WHERE id = ?2",
+                rusqlite::params![recalls, best],
+            )
+            .unwrap();
+        for boost in [Some(false), None] {
+            let req = crate::RecallRequest::decode(crate::RecallInput {
+                // Not a phrase of any memory, so the token search answers.
+                query: "invoices billing".into(),
+                strategy: Some("fts5".into()),
+                ..Default::default()
+            })
+            .unwrap()
+            .with_salience_recency(boost, boost);
+            let crate::recall_exec::RecallOutput::Memories { results, .. } =
+                u.run_recall(&req, Default::default()).unwrap()
+            else {
+                panic!("memory-only recall expected")
+            };
+            assert_eq!(results.len(), 4);
+            assert_eq!(results[0].memory.id, best, "recalls={recalls}");
+            for r in &results[1..] {
+                assert!(r.score < results[0].score, "recalls={recalls}: {r:?}");
+            }
+            if boost.is_some() {
+                assert_eq!(results[0].score, 1.0, "recalls={recalls}");
+            }
+        }
+    }
+}

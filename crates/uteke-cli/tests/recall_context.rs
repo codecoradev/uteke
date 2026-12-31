@@ -86,3 +86,21 @@ fn a_hit_prints_the_context_layout() {
         "{out}"
     );
 }
+
+/// #1887: a match found by its words only has no similarity, so `--strict`
+/// drops it. The empty answer says so instead of looking like "nothing there".
+#[test]
+fn strict_says_why_a_keyword_only_match_is_missing() {
+    let store = Store::new("strict");
+    store.stdout(&["remember", "the pelican deploy uses blue green"]);
+    let recall = ["recall", "pelican", "--strategy", "fts5"];
+    assert!(store.stdout(&recall).contains("pelican deploy"));
+    let mut strict = recall.to_vec();
+    strict.push("--strict");
+    let out = store.stdout(&strict);
+    assert!(!out.contains("pelican deploy"), "{out}");
+    assert!(out.contains("keyword-only matches"), "{out}");
+    // Machine output stays a bare list.
+    strict.insert(0, "--json");
+    assert_eq!(store.stdout(&strict).trim(), "[]");
+}

@@ -48,6 +48,7 @@ use crate::Error;
 use fs2::FileExt;
 use std::collections::HashMap;
 use std::fs::File;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -402,6 +403,17 @@ pub struct VectorIndex {
     /// Cross-process file lock on the index file (#543).
     /// Held until the VectorIndex is dropped.
     _lock_file: Option<File>,
+    /// The index file another process holds locked, while this in-memory
+    /// index stands in for it (#1887).
+    stand_in_for: Option<PathBuf>,
+}
+
+/// The list next to an index file of the ids another process wrote while it
+/// could not get the file: one JSON string per line (#1887).
+fn missed_writes_path(index_path: &Path) -> PathBuf {
+    let mut name = index_path.as_os_str().to_owned();
+    name.push(".missed");
+    PathBuf::from(name)
 }
 
 impl VectorIndex {
@@ -430,6 +442,7 @@ impl VectorIndex {
             last_saved: Instant::now(),
             saves: 0,
             _lock_file: None,
+            stand_in_for: None,
         })
     }
 
@@ -483,6 +496,85 @@ impl VectorIndex {
         idx.path = Some(path.to_path_buf());
         idx._lock_file = Some(lock_file);
         Ok(idx)
+    }
+
+    /// Make this in-memory index the stand-in for the file at `path`, which
+    /// another process holds locked. Its writes cannot go into that file, so
+    /// it lists their ids beside it; SQLite has the vectors already.
+    pub(crate) fn stand_in_for(&mut self, path: &Path) {
+        self.stand_in_for = Some(path.to_path_buf());
+    }
+
+    fn list_missed_write(&self, id: &str) {
+        let Some(path) = &self.stand_in_for else {
+            return;
+        };
+        let list = missed_writes_path(path);
+        let append = || -> std::io::Result<()> {
+            // `read`: Windows refuses to lock a handle that can only append.
+            let mut file = File::options()
+                .create(true)
+                .read(true)
+                .append(true)
+                .open(&list)?;
+            // Waits for a process that is applying the list right now.
+            FileExt::lock_exclusive(&file)?;
+            writeln!(file, "{}", serde_json::Value::from(id))
+        };
+        if let Err(e) = append() {
+            tracing::warn!(
+                "{id} is saved in the database but not in the vector index file, and {} could \
+                 not be written ({e}). Run `uteke repair` when no other uteke process is running.",
+                list.display()
+            );
+        }
+    }
+
+    /// Bring in what other processes wrote while they could not get this
+    /// file. `vector_of` reads the current vector of an id from SQLite, `None`
+    /// when it has none. The list is emptied only after the file is saved, and
+    /// applying it twice changes nothing, so a crash in between loses nothing.
+    pub(crate) fn apply_missed_writes(
+        &mut self,
+        vector_of: impl Fn(&str) -> Result<Option<Vec<f32>>, Error>,
+    ) -> Result<(), Error> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        let io = |e| Error::embed("missed index writes", e);
+        let mut list = match File::options()
+            .read(true)
+            .write(true)
+            .open(missed_writes_path(path))
+        {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(io(e)),
+        };
+        // Held until the end: a write listed now is either read here, with its
+        // SQLite row, or waits and stays in the list.
+        FileExt::lock_exclusive(&list).map_err(io)?;
+        let mut text = String::new();
+        list.read_to_string(&mut text).map_err(io)?;
+        let ids: std::collections::BTreeSet<String> = text
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        for id in &ids {
+            match vector_of(id)? {
+                Some(v) if v.len() == self.dims() => self.insert(id, &v)?,
+                _ => {
+                    self.remove(id);
+                }
+            }
+        }
+        self.save()?;
+        list.set_len(0).map_err(io)?;
+        tracing::info!("Vector index: {} missed write(s) applied", ids.len());
+        Ok(())
     }
 
     /// Load an existing index from an already-open file handle.
@@ -580,6 +672,7 @@ impl VectorIndex {
             last_saved: Instant::now(),
             saves: 0,
             _lock_file: None,
+            stand_in_for: None,
         })
     }
 
@@ -747,7 +840,6 @@ impl VectorIndex {
     /// Build the index from a list of (id, embedding) pairs.
     /// Used for migration from old HNSW or full rebuild.
     pub fn build(&mut self, items: &[(String, Vec<f32>)]) -> Result<(), Error> {
-        // Reset (same engine, fresh instance)
         // An empty rebuild keeps the index's CURRENT dimensionality: resetting
         // to DEFAULT_DIMS (768) broke the next insert of a non-768 embedder
         // after `repair()` on an empty store (#1332).
@@ -756,6 +848,16 @@ impl VectorIndex {
         } else {
             items[0].1.len()
         };
+        self.build_with_dims(dims, items)
+    }
+
+    /// [`Self::build`] for vectors that must be `dims` wide.
+    pub(crate) fn build_with_dims(
+        &mut self,
+        dims: usize,
+        items: &[(String, Vec<f32>)],
+    ) -> Result<(), Error> {
+        // Reset (same engine, fresh instance)
         self.engine = Engine::create(self.backend, dims)?;
         self.key_to_id.clear();
         self.id_to_key.clear();
@@ -774,10 +876,11 @@ impl VectorIndex {
             self.engine.reserve(items.len());
         }
 
-        for (id, embedding) in items {
-            self.insert(id, embedding)?;
-        }
-        Ok(())
+        // The items come from SQLite: a rebuilt stand-in misses nothing new.
+        let stand_in_for = self.stand_in_for.take();
+        let built = items.iter().try_for_each(|(id, v)| self.insert(id, v));
+        self.stand_in_for = stand_in_for;
+        built
     }
 
     /// Insert a single item into the index.
@@ -835,6 +938,7 @@ impl VectorIndex {
         }
         self.key_to_id.insert(key, id.to_string());
         self.id_to_key.insert(id.to_string(), key);
+        self.list_missed_write(id);
 
         self.dirty = true;
         self.unsaved_ops = self.unsaved_ops.saturating_add(1);
@@ -843,6 +947,8 @@ impl VectorIndex {
 
     /// Remove an item by memory ID. Incremental — no rebuild.
     pub fn remove(&mut self, id: &str) -> bool {
+        // Also for an id this index does not know: the file may hold it.
+        self.list_missed_write(id);
         if let Some(key) = self.id_to_key.remove(id) {
             self.key_to_id.remove(&key);
             self.engine.remove(key);
@@ -1009,7 +1115,8 @@ fn acquire_file_lock(path: &Path) -> Result<File, Error> {
     );
 
     const RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
-    const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+    const MAX_WAIT: std::time::Duration =
+        std::time::Duration::from_secs(if cfg!(test) { 1 } else { 30 });
     let deadline = std::time::Instant::now() + MAX_WAIT;
     let mut waited = std::time::Duration::ZERO;
 

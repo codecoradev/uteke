@@ -3,6 +3,13 @@
 ## [Unreleased]
 
 ### Added
+- **`uteke doctor` sees a changed embedding model; `uteke repair --reembed --force` fixes it (#1842)** - the
+  store records which model made its vectors (`embedding_meta` table, schema v30). A model swapped for another
+  of the same size passed the dimension check and quietly made recall worse; `doctor` now reports it as an
+  error. `--reembed --force` replaces the vector of every memory and document chunk and records the model when
+  no row failed. Stores from before this version show a warning in `doctor` until the first such run. `doctor`
+  also estimates how many memories are longer than the ~2048 tokens the model reads. A binary older than this
+  one refuses the upgraded store, so keep a backup before upgrading.
 - **Batched embedding (#1853)** - `Embedder::embed_batch(&[&str])` returns N vectors for N texts in order.
   The default calls `embed` per text; `OnnxEmbedder` pads texts of similar length into shared ORT runs (at most
   16 rows and 128 padded tokens per run, right padding with a zero attention mask) and matches single runs
@@ -82,6 +89,11 @@
 
 ### Fixed
 
+- **A list in `SKILL.md` frontmatter is read (#1894)** - `allowed-tools:` followed by `- Read` lines was
+  refused at the column of the key ("frontmatter line is not 'key: value'") and lost without a word when
+  indented. Both forms are now the value of the key, joined with `, `. `uteke skill lint` warns
+  (`nested-block-skipped`) when it skips a nested block other than `metadata`, and refuses a list as `name`,
+  `description` or `compatibility` (`list-not-text`).
 - **Age no longer buries the best match in recall (#1878)** - the salience and recency boosts added up to 0.1
   each to every score, but a `fusion` score is at most about 0.044, so a memory a few weeks old could rank
   below unrelated newer ones. Each boost is now a share of the score itself: the default weight of 0.1 adds at
@@ -100,10 +112,33 @@
   restored without an end. `promote` now writes an `updated` timeline event (`{"restored": true}`),
   and deprecating a whole namespace (`--strategy deprecate`, namespace migrate with drop) now writes a
   `deprecated` event per memory.
+- **Dedup never crosses namespaces (#1879)** - `consolidate`, `dream` and the duplicate list searched an
+  index that holds every namespace, so a run scoped to one could retire the copy that lives in another (and
+  a run over all of them merged across). A pair is now two live memories of the same namespace.
+- **A secret in a retirement reason is masked (#1881)** - the reason given to `forget`, `supersede` and the
+  consolidator was stored as typed on the memory and in its timeline events; it now goes through the privacy
+  filter, as a tombstone's reason already did. New tests read every table after a hard delete.
 - `uteke connect <agent> --cloud` examples and its error message named `https://uteke.app`, which
   makes every hooked command call `https://uteke.app/<route>` and get a 404. The value is the API
   base, `https://uteke.app/api/v2` for Uteke Cloud; the help text, the error message and the cloud
   mode entry above now say so.
+- **The session-start hook no longer shows other projects' memories (#1895)** - in a folder the store
+  knows nothing about, Claude Code, Codex and Cursor got up to 8 unrelated memories under "Memories stored in
+  uteke for <folder>". The hook now keeps a memory only when its text, title, tags or rooms name the
+  project, or its `similarity` reaches the strict floor (`[recall] min_score_strict`).
+- **The `fts5` strategy scores by keyword rank again (#1892)** - it read the column next to the rank,
+  `recall_count`, so the hit recalled most often scored 0 and `--min` dropped it. The best keyword match
+  now scores 1.0 before the boosts. `hybrid` and `fusion` use positions and did not change.
+- **An edited memory keeps its new vector (#1887)** - an update wrote the new vector to the index file only,
+  so `uteke repair`, or any other rebuild of the index, brought back the vector of the old text and recall
+  matched what the memory used to say. The vector is now saved with the text. A memory edited before this
+  version and hit by a rebuild keeps the old vector until its text changes.
+- **Three silent behaviours now say so (#1887)** - (1) `recall` with `--salience`, `--recency`,
+  `--related`, `--depth` or `--where` while a server runs warns on stderr that it reads the local store;
+  (2) vectors written while another process held the vector index file never reached that file: their ids now
+  go to `<index file>.missed`, the next open that gets the file brings them in from SQLite, and the warning at
+  open says so; (3) an empty
+  `recall --strict` says that keyword-only matches have no similarity and were dropped.
 
 ### Docs
 

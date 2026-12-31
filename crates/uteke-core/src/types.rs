@@ -105,6 +105,10 @@ pub struct ReembedOptions {
     pub limit: Option<usize>,
     /// Sleep between rows, to keep the CPU free for other work.
     pub pause: std::time::Duration,
+    /// Replace every vector, not just add the missing ones (#1842): for after
+    /// the embedding model changed. Not with `limit`. A pass without failures
+    /// also records the embedder, see [`crate::Uteke::doctor`].
+    pub force: bool,
 }
 
 fn is_zero(n: &usize) -> bool {

@@ -713,6 +713,8 @@ pub struct Uteke {
     /// The embedder and its one-time construction, shared with every
     /// [`EmbedderHandle`].
     embedder: std::sync::Arc<embedder_handle::EmbedderSlot>,
+    /// Whether the embedder was compared with the store's record (#1842).
+    embedding_compared: std::sync::Once,
     /// Bounds the remote requests that embed a client-supplied string.
     remote_embeds: remote_guard::EmbedGate,
     /// Embedding backend name ("onnx", "openai", "ollama", "custom"). Used by lazy init.
@@ -1162,6 +1164,9 @@ impl Uteke {
             allow_dim_mismatch,
         )?;
 
+        // The index file another process holds, while an in-memory index stands
+        // in for it.
+        let mut stand_in_for = None;
         let mut index = match &index_path {
             Some(path) => match VectorIndex::load_or_create_for(path, dims, vector_backend) {
                 Ok(idx) => idx,
@@ -1172,10 +1177,13 @@ impl Uteke {
                 Err(e @ (Error::Lock { .. } | Error::Io(_))) => {
                     tracing::warn!(
                         "Vector index at {} could not be opened ({}). \
-                         Using an in-memory index rebuilt from SQLite; index files left untouched.",
+                         Using an in-memory index rebuilt from SQLite; index files left untouched. \
+                         What this process writes is saved in SQLite, but the other process does not \
+                         find it by meaning until it restarts.",
                         path.display(),
                         e
                     );
+                    stand_in_for = Some(path.clone());
                     VectorIndex::with_backend(vector_backend, dims)?
                 }
                 Err(e) => {
@@ -1216,18 +1224,30 @@ impl Uteke {
             if !all_memories.is_empty() {
                 // Defense-in-depth: skip any memories with empty embeddings
                 // (NULL rows already filtered in load_all SQL, but guard here too).
-                let items: Vec<(String, Vec<f32>)> = all_memories
+                let mut items: Vec<(String, Vec<f32>)> = all_memories
                     .into_iter()
                     .filter(|m| !m.embedding.is_empty())
                     .map(|m| (m.id, m.embedding))
                     .collect();
                 if !items.is_empty() {
+                    dimension_check::keep_one_width(&mut items, index.dims());
                     index.build(&items)?;
                     // Persist after the migration build: the same retry as every
                     // other index write, a failure is logged (#1758).
                     index_sync::persist_rebuilt(&mut index, &index_sync::SyncPolicy::STANDARD);
                 }
             }
+        }
+        // Then what other processes wrote while they could not get the file.
+        if let Err(e) = index.apply_missed_writes(|id| store.stored_vector(id)) {
+            tracing::warn!(
+                "Changes made by another uteke process are not in the vector index yet: {e}. \
+                 The next open tries again; `uteke repair` resyncs it."
+            );
+        }
+        // Last: what was built above is not a write the file misses.
+        if let Some(path) = &stand_in_for {
+            index.stand_in_for(path);
         }
 
         // Resolve embedding cache path: same directory as the main DB.
@@ -1243,7 +1263,7 @@ impl Uteke {
             }
         });
 
-        Ok(Self::assemble(
+        let this = Self::assemble(
             store,
             index,
             embedder,
@@ -1253,7 +1273,11 @@ impl Uteke {
             recall_config,
             graph_rerank_config,
             embed_cache_path,
-        ))
+        );
+        if this.embedder.ready()? {
+            this.compare_embedding_identity();
+        }
+        Ok(this)
     }
 
     /// The one place the struct is built, so the read-write and read-only
@@ -1274,6 +1298,7 @@ impl Uteke {
             store,
             index: RwLock::new(index),
             embedder: std::sync::Arc::new(embedder_handle::EmbedderSlot::new(embedder)),
+            embedding_compared: std::sync::Once::new(),
             remote_embeds: remote_guard::EmbedGate::default(),
             embedder_backend,
             embedding_settings,
@@ -1432,10 +1457,12 @@ impl Uteke {
     /// aging, export, forget) never trigger this, making them instant (~1ms)
     /// instead of waiting for model load (~2.5s).
     fn ensure_embedder(&self) -> Result<(), Error> {
-        if self.embedder.ready()? {
-            return Ok(());
+        if !self.embedder.ready()? {
+            self.embedder_handle().ensure()?;
         }
-        self.embedder_handle().ensure()
+        // Not where it is built: a handle may have built it, without the store.
+        self.compare_embedding_identity();
+        Ok(())
     }
 
     /// A cheap, cloneable, `Send + Sync` handle to this engine's embedder
@@ -1452,6 +1479,61 @@ impl Uteke {
             cache_path: self.embed_cache_path.clone(),
             index_dims: self.index.read().map(|i| i.dims()).ok(),
             paths: self.onnx_paths.clone(),
+        }
+    }
+
+    /// [`Self::reconcile_embedding_identity`] once per engine, at the first use
+    /// of its embedder.
+    fn compare_embedding_identity(&self) {
+        self.embedding_compared.call_once(|| {
+            if let Some(identity) = self.current_embedder_identity() {
+                self.reconcile_embedding_identity(&identity);
+            }
+        });
+    }
+
+    /// Compare the store's recorded embedding identity with the embedder that
+    /// was just built (#1842). Fresh stores (no persisted vectors) are stamped
+    /// automatically; stores predating the fingerprint stay unstamped until
+    /// the first full `repair --reembed --force` pass; a mismatch is a loud
+    /// warning because the persisted vectors were produced by a different
+    /// embedder and recall degrades until they are rewritten.
+    fn reconcile_embedding_identity(&self, identity: &str) {
+        let has_vectors = match self.store.has_persisted_vectors() {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    "Cannot count persisted vectors for the embedding identity check"
+                );
+                return;
+            }
+        };
+        match self.store.embedding_identity() {
+            // Nothing embedded yet, so nothing can be stale: follow the
+            // embedder that is configured now.
+            Ok(stored) if !has_vectors => {
+                if stored.as_deref() != Some(identity)
+                    && let Err(e) = self.store.set_embedding_identity(identity)
+                {
+                    tracing::warn!(error = %e, "Failed to record embedding identity");
+                }
+            }
+            // Every store older than this check: `uteke doctor` says it, a
+            // warning on every recall would be noise.
+            Ok(None) => tracing::debug!(
+                current = %identity,
+                "This store has vectors but no recorded embedding identity"
+            ),
+            Ok(Some(stored)) if stored != identity => {
+                tracing::warn!(
+                    stored = %stored,
+                    current = %identity,
+                    "Embedding identity changed since these vectors were written; recall quality \
+                     degrades until `uteke repair --reembed --force` re-embeds the store"
+                );
+            }
+            _ => {}
         }
     }
 
@@ -3303,6 +3385,63 @@ mod tests {
             expected.exists(),
             "expected index file {expected:?} to exist after shutdown"
         );
+    }
+
+    /// #1887: a process that cannot get the index file writes to SQLite only;
+    /// the next open that gets the file finds those writes by meaning.
+    #[test]
+    #[serial_test::serial]
+    fn writes_made_while_another_process_held_the_index_reach_it_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("uteke.db");
+        let axis = |i: usize| {
+            let mut v = vec![0.0f32; 768];
+            v[i] = 1.0;
+            v
+        };
+        let put = |u: &Uteke, text: &str, i: usize| {
+            u.remember_precomputed(text, &[], None, None, "fact", "text", &axis(i))
+                .unwrap()
+        };
+        let indexed = |u: &Uteke| {
+            let index = u.index.read().unwrap();
+            let mut ids: Vec<String> = index
+                .search(&axis(0), 10, 50)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect();
+            ids.sort();
+            ids
+        };
+        let missed = || {
+            std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|f| f.unwrap())
+                .find(|f| f.file_name().to_string_lossy().ends_with(".missed"))
+                .map_or(0, |f| {
+                    std::fs::read_to_string(f.path()).unwrap().lines().count()
+                })
+        };
+
+        let holder = Uteke::open(&db).unwrap();
+        let first = put(&holder, "written by the holder", 0);
+        let doomed = put(&holder, "written by the holder, forgotten by the other", 1);
+
+        let other = Uteke::open(&db).unwrap();
+        assert_eq!(missed(), 0, "opening alone writes nothing");
+        let second = put(&other, "written while the file was held", 2);
+        other.forget(&doomed).unwrap();
+        assert_eq!(missed(), 2, "listed at the write, not at exit");
+        drop(other);
+        drop(holder);
+
+        let mut expected = vec![first, second];
+        expected.sort();
+        let reopened = Uteke::open(&db).unwrap();
+        assert_eq!(indexed(&reopened), expected);
+        assert_eq!(missed(), 0, "applied once");
+        drop(reopened);
+        assert_eq!(indexed(&Uteke::open(&db).unwrap()), expected, "and saved");
     }
 
     /// #1758: an index file that is gone is rebuilt from SQLite at open and

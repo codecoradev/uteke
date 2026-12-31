@@ -204,6 +204,22 @@ mod tests {
         assert_eq!(seen.lock().unwrap().len(), 3);
     }
 
+    /// The handle has no store, so the engine records the model at its first
+    /// use, also when a handle built the embedder (#1842).
+    #[test]
+    fn a_store_records_the_model_a_handle_built() {
+        let dir = tempfile::tempdir().unwrap();
+        let u = Uteke::open_with_backend(dir.path().join("u.db"), Some("onnx")).unwrap();
+        *u.embedder.current.lock().unwrap() =
+            Some(std::sync::Arc::new(crate::test_support::KeywordEmbedder));
+        assert_eq!(u.store.embedding_identity().unwrap(), None);
+        u.embed_text("x").unwrap();
+        assert_eq!(
+            u.store.embedding_identity().unwrap().as_deref(),
+            Some("keyword-test-embedder:64")
+        );
+    }
+
     #[test]
     fn a_failed_build_is_shared_with_the_engine() {
         let dir = tempfile::tempdir().unwrap();

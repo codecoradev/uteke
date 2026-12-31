@@ -79,7 +79,8 @@ impl ConsolidationStore for Uteke {
     }
 
     fn deprecate_memory(&self, id: &str, reason: &str) -> Result<(), Error> {
-        self.store().deprecate_with_reason(id, reason)
+        self.store()
+            .deprecate_with_reason(id, &self.privacy_config().mask_note(reason))
     }
 
     fn embed_content(&self, content: &str) -> Result<Vec<f32>, Error> {
