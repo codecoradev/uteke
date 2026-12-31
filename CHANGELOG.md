@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.25.0] - 2027-01-01
 
 ### Added
 - **`uteke skill outdated`, `skill update` and `skill rollback`** - `skill pull` now records what it installed in
@@ -216,6 +216,14 @@
   `benchmarks/longmemeval/COMPARISON.md` has every count with its source, the caveats (no row is held out,
   gbrain returns chunks, all rows are self-reported) and the systems left out. The previous chart compared
   recall_any@5 on 500 questions only.
+
+### Security
+
+- **serde_json bumped past two RUSTSEC advisories (#1828)** - 1.0.154 -> 1.0.157, Cargo.lock only,
+  clearing RUSTSEC-2026-0649 and RUSTSEC-2026-0659. Surfaced by the required Cargo Audit check on
+  develop (2026-12-07); the fix landed the same day.
+- **tiny_http updated to 0.12.2 (#1901)** - clears RUSTSEC-2026-0729 and RUSTSEC-2026-0730, which
+  affected the request parser behind `uteke-serve`.
 
 ## [0.24.2] - 2026-11-26
 
