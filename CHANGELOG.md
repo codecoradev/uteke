@@ -139,6 +139,10 @@
   go to `<index file>.missed`, the next open that gets the file brings them in from SQLite, and the warning at
   open says so; (3) an empty
   `recall --strict` says that keyword-only matches have no similarity and were dropped.
+- **Writing no longer slows down with every memory in the store (#1888)** - the duplicate check and the cosine
+  links of each `remember` read every live memory to check a handful of ids. They now go through the primary
+  key: with 10,000 memories a write takes 6.6 ms instead of 25.5 ms, without the time of the embedding model.
+  Deprecating memories by id and `--strategy graph` recall read the whole store too, and are fixed as well.
 
 ### Docs
 

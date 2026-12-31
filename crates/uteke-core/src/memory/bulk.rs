@@ -164,7 +164,8 @@ impl super::Store {
     /// before anything is read.
     ///
     /// Ids are passed as ONE JSON-array parameter and expanded with
-    /// json_each(): no dynamic SQL and no bound-parameter limit.
+    /// json_each(): no dynamic SQL and no bound-parameter limit. The `+` in
+    /// `+deprecated` is for speed, as in `live_ids_in_namespace`.
     fn deprecate_live(
         &self,
         ids_json: Option<&str>,
@@ -181,7 +182,7 @@ impl super::Store {
              SELECT id, ?5, json_object('reason', ?2, 'valid_until_before', valid_until, \
                  'valid_until_set', CASE WHEN valid_until < ?1 THEN valid_until ELSE ?1 END), ?1
              FROM memories
-             WHERE (id IN (SELECT value FROM json_each(?3)) OR namespace = ?4) AND deprecated = 0",
+             WHERE (id IN (SELECT value FROM json_each(?3)) OR namespace = ?4) AND +deprecated = 0",
             params![
                 now,
                 reason,
@@ -197,7 +198,7 @@ impl super::Store {
                     "UPDATE memories SET deprecated = 1, \
                      valid_until = CASE WHEN valid_until < ?1 THEN valid_until ELSE ?1 END, \
                      deprecate_reason = ?2, updated_at = ?1, deprecated_at = ?1 \
-                     WHERE (id IN (SELECT value FROM json_each(?3)) OR namespace = ?4) AND deprecated = 0 \
+                     WHERE (id IN (SELECT value FROM json_each(?3)) OR namespace = ?4) AND +deprecated = 0 \
                      RETURNING id",
                 )
                 .map_err(|e| Error::db("database operation", e))?;

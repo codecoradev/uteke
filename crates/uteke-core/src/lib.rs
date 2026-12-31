@@ -36,6 +36,8 @@ pub mod skill_remote;
 mod skill_remote_tests;
 pub use embedder_handle::EmbedderHandle;
 pub use embedding::EmbeddingWarmer;
+#[cfg(test)]
+mod bulk_write_bench;
 pub mod embedding_config;
 #[cfg(test)]
 mod engine_settings_tests;

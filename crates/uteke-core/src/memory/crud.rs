@@ -7,6 +7,13 @@ use rusqlite::{OptionalExtension, params};
 
 use super::store::{row_to_memory, serialize_embedding};
 
+/// The `+` keeps SQLite off the `deprecated` index: nearly every row matches
+/// there, so it read the whole store to check a handful of ids (#1888).
+const LIVE_IDS_SQL: &str = "SELECT id FROM memories \
+     WHERE id IN (SELECT value FROM json_each(?1)) \
+       AND +deprecated = 0 \
+       AND (?2 IS NULL OR namespace = ?2)";
+
 /// Detect whether content is valid JSON (object or array).
 /// Returns "json" if it parses as JSON and starts with `{` or `[`, otherwise "text".
 pub fn detect_content_type(content: &str) -> &'static str {
@@ -989,12 +996,7 @@ impl super::Store {
             .map_err(|e| Error::Validation(format!("candidate id list: {e}")))?;
         let mut stmt = self
             .conn
-            .prepare(
-                "SELECT id FROM memories \
-                 WHERE id IN (SELECT value FROM json_each(?1)) \
-                   AND deprecated = 0 \
-                   AND (?2 IS NULL OR namespace = ?2)",
-            )
+            .prepare_cached(LIVE_IDS_SQL)
             .map_err(|e| Error::db("prepare live_ids_in_namespace", e))?;
         let found = stmt
             .query_map(params![json, namespace], |row| row.get::<_, String>(0))
@@ -1469,6 +1471,25 @@ mod content_type_tests {
         let all = store.load_all(None).unwrap();
         assert_eq!(all.len(), 1, "load_all should exclude NULL embeddings");
         assert_eq!(all[0].id, "valid-1");
+    }
+
+    /// Runs twice per `remember`, so it must not read every live memory.
+    #[test]
+    fn checking_a_few_ids_goes_through_the_primary_key() {
+        let store = crate::memory::store::Store::open(":memory:").unwrap();
+        let plan: Vec<String> = store
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {LIVE_IDS_SQL}"))
+            .unwrap()
+            .query_map(params!["[]", "default"], |r| r.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|p| p.contains("memories") && p.contains("(id=?)")),
+            "{plan:?}"
+        );
     }
 
     /// #1435: an id prefix is data, never a LIKE pattern.

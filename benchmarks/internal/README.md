@@ -37,6 +37,27 @@ The result is written to `results/perf-<sha7>[-tag]-<timestamp>.json`: a `manife
 |---|---|---|
 | `results/perf-aa75441-baseline-20261029T013121Z.json` | `aa75441` (develop, 2026-10-29) | Baseline for #1518 and #1522. `uteke-serve`, 2 vCPU: recall about 32 to 36 ops/s and remember about 13 to 16 ops/s at 1, 4 and 16 clients (throughput does not grow), while p50 latency grows with the client count: recall 20 ms, 85 ms, 301 ms. That is one request at a time behind the server's global lock. |
 
+## What a bulk write costs as the store grows (`bulk_write_bench`, #1888)
+
+`crates/uteke-core/src/bulk_write_bench.rs` writes 10,000 memories to a database file with 768-dimension vectors that take no time to make, so only the store's own work is timed. Raw output, before and after the fix: [`results/bulk-write-20261231.json`](results/bulk-write-20261231.json).
+
+| With 10,000 memories | Before | After |
+|---|---|---|
+| Duplicate check, per write | 12.2 ms | 0.5 ms |
+| Cosine links, per write | 13.4 ms | 1.8 ms |
+| One save of the whole index file | 189 ms | 189 ms |
+| `remember`, mean over writes 5,001 to 10,000 | 25.5 ms | 6.6 ms |
+| All 10,000 writes | 183 s | 54 s |
+
+What it says:
+
+- The two vector searches per write were not the cost: one takes about 0.5 ms. Both were followed by a query that checks which hits are live, and SQLite answered it from the `deprecated` index, so it read every live memory. It now goes through the primary key and takes 0.01 ms.
+- **Links stay part of each write.** Moving them to a pass after the import would save at most 1.8 ms per write, next to about 20 ms for the real embedding.
+- **The save interval stays at 64 writes or 2 seconds.** Saving is about 2.4 ms per write at this size, or roughly a tenth of a write with the real model. A longer interval saves part of that, but after a hard kill the index file stays behind the database until `uteke repair`, so it would widen that gap.
+- The save does grow with the store. At ten times this size it would be about 2 seconds each (extrapolated, not measured), and then saving only the changed part, or catching up at open, is worth building.
+
+One machine, one run per version: read the ratios, not the milliseconds.
+
 ## Where the time goes (`hot_path_bench`, #1522)
 
 `crates/uteke-core/src/hot_path_bench.rs` (ignored tests, release mode) times the Rust and SQLite hot paths with the deterministic keyword embedder, so a change of microseconds is visible. Run:
