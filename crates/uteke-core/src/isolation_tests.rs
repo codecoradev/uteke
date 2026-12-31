@@ -361,3 +361,39 @@ fn room_search_stays_in_scope() {
         );
     }
 }
+
+/// #1879: the vector index holds every namespace, so the same text in two of
+/// them came back as a duplicate pair and a scoped dedup could retire the
+/// other scope's copy.
+#[test]
+fn dedup_never_pairs_memories_of_two_namespaces() {
+    let u = crate::test_support::open_keyword();
+    let same = "the billing service retries three times";
+    let alpha = u.remember(same, &[], None, Some("alpha")).unwrap();
+    let beta = u.remember(same, &[], None, Some("beta")).unwrap();
+    // More foreign copies than a small search window holds.
+    for i in 0..40 {
+        u.remember(same, &[], None, Some(&format!("other-{i}")))
+            .unwrap();
+    }
+    for scope in [Some("alpha"), Some("beta"), None] {
+        assert!(u.find_duplicates(scope, 0.9).unwrap().is_empty());
+        assert_eq!(u.consolidate(scope, 0.9, false).unwrap().merged, 0);
+    }
+    for id in [&alpha, &beta] {
+        assert!(!u.get_by_id(id).unwrap().unwrap().deprecated);
+    }
+    // Two copies in one namespace are still merged, and only there.
+    let mut second = u.get_by_id(&alpha).unwrap().unwrap();
+    second.id = uuid::Uuid::now_v7().to_string();
+    u.store.insert(&second).unwrap();
+    u.index
+        .write()
+        .unwrap()
+        .insert(&second.id, &second.embedding)
+        .unwrap();
+    let merged = u.consolidate(Some("alpha"), 0.9, false).unwrap();
+    assert_eq!(merged.merged, 1);
+    assert!([&alpha, &second.id].contains(&&merged.removed_ids[0]));
+    assert!(!u.get_by_id(&beta).unwrap().unwrap().deprecated);
+}
