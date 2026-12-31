@@ -92,6 +92,8 @@ impl crate::Uteke {
         }
 
         let mut frontier: Vec<String> = initial.iter().map(|sr| sr.memory.id.clone()).collect();
+        // The order they were found in decides between equal scores.
+        let mut found = frontier.clone();
 
         for level in 0..depth {
             if frontier.is_empty() {
@@ -161,12 +163,14 @@ impl crate::Uteke {
                 level + 1,
                 next_frontier.len()
             );
+            found.extend_from_slice(&next_frontier);
             frontier = next_frontier;
         }
 
-        let mut all_results: Vec<SearchResult> = results
+        let mut all_results: Vec<SearchResult> = found
             .into_iter()
-            .map(|(id, (memory, score))| SearchResult {
+            .filter_map(|id| results.remove(&id).map(|(m, score)| (id, m, score)))
+            .map(|(id, memory, score)| SearchResult {
                 similarity: seed_similarity.get(&id).copied(),
                 memory,
                 score,

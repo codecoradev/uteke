@@ -374,11 +374,13 @@ impl crate::Uteke {
         // We embed the query and compute cosine similarity for the missing IDs.
         let found_ids: std::collections::HashSet<&str> =
             results.iter().map(|sr| sr.memory.id.as_str()).collect();
-        let missing_ids: Vec<&str> = id_set
+        let mut missing_ids: Vec<&str> = id_set
             .iter()
             .filter(|id| !found_ids.contains(id.as_str()))
             .map(|s| s.as_str())
             .collect();
+        // Out of a hash set: sorted, so equal scores keep one order.
+        missing_ids.sort_unstable();
 
         if !missing_ids.is_empty() {
             // Batch-fetch all missing room memories in one query (eliminates N+1).

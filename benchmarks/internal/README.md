@@ -63,3 +63,28 @@ Against the end-to-end numbers (`remember` p50 about 23 ms and `recall` p50 abou
 - the cost that scales is the FTS5 part of hybrid and fusion recall on broad queries, which is a retrieval design question, not a micro-optimisation.
 
 None of them is worth a change on these numbers; the lever that moves throughput is the request lock (#1518).
+
+## How often the boosts reorder the top ten (`boost_reorder_bench`, #1886)
+
+LongMemEval imports each haystack in one batch, so every memory has the same write time and the recency boost is flat. `crates/uteke-core/src/boost_reorder_bench.rs` uses 1,000 synthetic memories with different write times, 40 queries and a known right order (more shared query words is a better match). The keyword embedder and a fixed clock make two runs identical. Raw output: [`results/boost-reorder-20261231.json`](results/boost-reorder-20261231.json).
+
+```bash
+UTEKE_BENCH_OUT=out.json cargo test -p uteke-core --lib boost_reorder_bench -- --ignored
+```
+
+Default `fusion` recall, memories written over 365 days, importance spread over 0 to 1, default weights (0.1 and 0.1):
+
+| Boost rule | nDCG@10 | Top-ten results replaced per query | Queries with another first result |
+|---|---|---|---|
+| none | 0.785 | | |
+| a share of the score (today, #1878) | 0.766 | 0.8 of 10 | 28% |
+| a fixed amount (before #1878) | 0.204 | 7.4 of 10 | 93% |
+| score divided by the best one, then a fixed amount | 0.756 | 1.1 of 10 | 30% |
+
+What it says:
+
+- The fixed amount was the defect: with it the `fusion` top ten was ordered by age and importance, not by relevance. #1878 removed that.
+- Dividing by the best score first, the other fix #1886 suggests, is not better in this setup: nDCG@10 differs by at most 0.013 between the two in all 18 runs. The rule stays as it is.
+- The boost still changes the order of nearly every top ten, mostly among close scores. Over a year of ages that costs `fusion` 0.01 to 0.02 nDCG@10; over 90 days it costs nothing here.
+
+Limits: the texts are synthetic and "relevant" means shared words. The benchmark compares rules; it says nothing about recall quality on real questions.

@@ -88,6 +88,15 @@
   is regenerated. Writing stays out of the contract: `skill index`, `approve` and `record` are not routes.
 
 ### Fixed
+- **The same recall returns the same order every time (#1886)** - results with equal scores came out of a hash
+  map in random order, so one question could answer differently on each call, and at the limit even with other
+  results. Unified recall was hit most: its best memory and its best document always tie. Ties now go
+  to the memory before the document, to the vector match before the keyword match, to the lower slug among
+  documents and to the first link among related memories. This covers `hybrid`, `graph`, `fusion` and unified
+  recall, `--explain`, related memories, large rooms and document search.
+- **`--explain` lists what the recall lists** - with a tag filter it ranked the keyword matches after the filter
+  while the recall ranks them before it, and for `vector` and `fts5` it missed a memory that a boost lifts from
+  below the limit.
 
 - **A list in `SKILL.md` frontmatter is read (#1894)** - `allowed-tools:` followed by `- Read` lines was
   refused at the column of the key ("frontmatter line is not 'key: value'") and lost without a word when
