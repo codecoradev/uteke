@@ -165,6 +165,9 @@
 
 ### Docs
 
+- **Every measured number in the READMEs says where it is proven (#1889)** - a section with a benchmark, time or
+  size carries a `true-at` stamp: the release or commit, and the file that proves it. CI fails without one. The
+  "~3x smaller" of the vecq index had no proof in the repository and is now a test.
 - **What uteke does after a deletion or a correction, tested (#1882)** - `benchmarks/protocol/` runs four tests
   of the Agent Memory Atlas in CI, with a presence check for every absence, and commits the result: 3 of 29 rows
   pass. A plain `forget` or `supersede` does not stop the same text from coming back; `--reason wrong` does,
