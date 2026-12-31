@@ -34,6 +34,7 @@ in this repo.
 | File | Run | Headline |
 |---|---|---|
 | [`results/default-500q-v0.24.0.jsonl`](results/default-500q-v0.24.0.jsonl) | v0.24.0 (current release binary) · [receipt](receipts/v0.24.0-default-500q/) | any@5 **98.2%** |
+| [`results/default-500q-dev-a9f2c7f9.jsonl`](results/default-500q-dev-a9f2c7f9.jsonl) | develop `a9f2c7f9` (2026-12-31, pre-release guard for #1886) · [receipt](receipts/dev-a9f2c7f9-default-500q/) | any@5 **98.2%** |
 | [`results/default-500q-v0.20.0.jsonl`](results/default-500q-v0.20.0.jsonl) | v0.20.0 | any@5 98.2% |
 | [`results/default-500q-v0.19.0.jsonl`](results/default-500q-v0.19.0.jsonl) | v0.19.0 | any@5 98.2% |
 | [`results/default-500q-v017.jsonl`](results/default-500q-v017.jsonl) | v0.17.0 | any@5 98.4% |

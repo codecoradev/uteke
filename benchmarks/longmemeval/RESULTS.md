@@ -7,8 +7,9 @@
 recall_any@5 = **0.982** · strict recall_all@5 = **0.880** · strict recall_all@10 = **0.952** · coverage@5 = **0.944**
 (Per-release headline: v0.16.0 = 0.982 · v0.17.0 = 0.984 · v0.19.0 = 0.982 · v0.20.0 = 0.982 any@5 — the strict
 family is bit-stable at 0.880 across all four releases; strict@10 moved 0.954 → 0.952 on a single
-top-10 boundary flip whose gold sessions remain fully inside the top-50. Raw artifacts for all
-runs are committed under [`results/`](results/).)
+top-10 boundary flip whose gold sessions remain fully inside the top-50. The develop pre-release
+guard run (a9f2c7f9, 2026-12-31, after the #1893 boost rescale) reads 0.982 / 0.880 / 0.954 — see its
+section below. Raw artifacts for all runs are committed under [`results/`](results/).)
 
 Every number below can be recomputed from the committed raw artifacts in
 [`results/`](results/) — instructions at the bottom. See also the
@@ -293,6 +294,34 @@ boundary jitter. recall_any@5 (the headline, 98.2%) is unchanged.
 python3 benchmarks/scripts/score_longmemeval.py --data <longmemeval_s_cleaned.json> \
     --results benchmarks/longmemeval/results/default-500q-v0.24.0.jsonl
 ```
+
+## develop a9f2c7f9 validation — ✅ DONE (2026-12-31)
+
+Regression guard for the retrieval behaviour that changed after the v0.24.0 run, as
+required by [#1886](https://github.com/codecoradev/uteke/issues/1886): the boost
+rescale to the score it raises (#1878, merged as #1893), the stable tie order
+(#1904), and the one filtered-recall depth policy (#1908). 500 questions, Modal
+x86_64, binary built in-image from the exact sha `a9f2c7f9` (workspace 0.24.2,
+rust stable; the ORT shared lib reused from the v0.24.2 release tarball). Raw
+artifact: [`results/default-500q-dev-a9f2c7f9.jsonl`](results/default-500q-dev-a9f2c7f9.jsonl),
+receipt [`receipts/dev-a9f2c7f9-default-500q/`](receipts/dev-a9f2c7f9-default-500q/).
+
+| Basis | any@5 | strict@5 | strict@10 | coverage@5 | miss@50 |
+|---|---|---|---|---|---|
+| full500 (500) | 0.982 | 0.880 | 0.954 | 0.9432 | 0 |
+| answerable (470) | 0.983 | 0.883 | 0.9553 | 0.9456 | 0 |
+| abstention (30) | 0.9667 | 0.8333 | 0.9333 | 0.9056 | 0 |
+
+**No material regression.** `recall_any@5` stays at the family value 0.982 and the
+abstention block is bit-identical to v0.24.0; strict@5 returns to 0.880 and
+strict@10 to 0.954 — the two v0.24.0 boundary drops (`0977f2af`, `8e91e7d9`)
+recovered, with identical top-50 sets. Per question, 7 of 500 changed any rank and
+**zero questions lost gold evidence at @5 or @10** versus the committed v0.24.0
+raw output. This is consistent with the committed benchmark being unable to show
+the boost-scale effect (one batch import per haystack → flat recency boost): the
+scale-dependent reordering is measured separately by the deterministic
+`boost_reorder_bench` (`benchmarks/internal/results/boost-reorder-20261231.json`),
+which is what justified #1893 in the first place.
 
 ## Strategy Comparison (historical runs)
 
