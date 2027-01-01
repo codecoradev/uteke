@@ -86,7 +86,7 @@ Rather not run anything locally? **[Uteke Cloud](https://uteke.app/?utm_source=g
 ## Benchmarks
 
 <!-- true-at: v0.24.0 benchmarks/longmemeval/receipts/v0.24.0-default-500q/summary.json -->
-<!-- true-at: v0.25.0-dev benchmarks/longmemeval/receipts/dev-a9f2c7f9-default-500q/summary.json -->
+<!-- true-at: a9f2c7f9 benchmarks/longmemeval/receipts/dev-a9f2c7f9-default-500q/summary.json -->
 <!-- true-at: v0.24.0 benchmarks/longmemeval/COMPARISON.md -->
 
 [LongMemEval-S](https://arxiv.org/abs/2410.10813) (ICLR 2025) hides the facts an agent needs across ~115 chat sessions per question and checks whether retrieval finds them. 500 hand-curated questions, five memory abilities. Uteke runs the full suite with **zero LLM calls in the retrieval path**: local embeddings, one CPU, deterministic.

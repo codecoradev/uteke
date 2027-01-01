@@ -83,7 +83,7 @@ Nggak mau menjalankan apa pun di mesin sendiri? **[Uteke Cloud](https://uteke.ap
 ## Benchmark
 
 <!-- true-at: v0.24.0 benchmarks/longmemeval/receipts/v0.24.0-default-500q/summary.json -->
-<!-- true-at: v0.25.0-dev benchmarks/longmemeval/receipts/dev-a9f2c7f9-default-500q/summary.json -->
+<!-- true-at: a9f2c7f9 benchmarks/longmemeval/receipts/dev-a9f2c7f9-default-500q/summary.json -->
 <!-- true-at: v0.24.0 benchmarks/longmemeval/COMPARISON.md -->
 
 [LongMemEval-S](https://arxiv.org/abs/2410.10813) (ICLR 2025) menyembunyikan fakta yang dibutuhkan agent di antara ~115 sesi chat per pertanyaan, lalu mengecek apakah retrieval bisa menemukannya. 500 pertanyaan yang dikurasi manual, lima kemampuan memori. Uteke menjalankan semuanya dengan **nol panggilan LLM di jalur retrieval**: embedding lokal, satu CPU, deterministik.
