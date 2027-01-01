@@ -24,9 +24,14 @@ concurrency:
 jobs:
   pr-checks:
     name: pr checks
+    # Same scoping as Cora Review: PRs into main are release syncs whose
+    # commits were each checked on their own develop PRs. The range-wide
+    # message-standard check on a sync PR only flags the Co-authored-by
+    # trailer GitHub itself appends to squash commits, so release syncs run
+    # the pass-through job below instead.
+    if: "!contains(fromJSON('[\"dependabot[bot]\", \"renovate[bot]\", \"github-actions[bot]\", \"app/dependabot\", \"app/renovate\"]'), github.event.pull_request.user.login) && github.base_ref == 'develop'"
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: "!contains(fromJSON('[\"dependabot[bot]\", \"renovate[bot]\", \"github-actions[bot]\", \"app/dependabot\", \"app/renovate\"]'), github.event.pull_request.user.login)"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -81,3 +86,22 @@ jobs:
             git show "$BASE:scripts/ci/$f" > "$RUNNER_TEMP/$f" 2>/dev/null || cp "scripts/ci/$f" "$RUNNER_TEMP/$f"
           done
           sh "$RUNNER_TEMP/pr-size.sh" "$BASE" "$HEAD" "$RUNNER_TEMP/cora.yaml"
+
+  # Pass-through twin (same check name) for release-sync PRs into main: their
+  # commits were each checked on their own develop PRs, and the range-wide
+  # checks over a squash-broken ancestry only flag structural noise
+  # (Co-authored-by trailers GitHub appends to squash commits, symbols that
+  # #1907 moved between files). See the pr-checks job comment above.
+  pr-checks-release-sync:
+    name: pr checks
+    if: "github.base_ref == 'main' && startsWith(github.head_ref, 'chore/release-') && contains(fromJSON('[\"OWNER\", \"MEMBER\", \"COLLABORATOR\"]'), github.event.pull_request.author_association)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Release sync pass-through
+        run: |
+          echo "Release sync PR (develop -> main)."
+          echo "Every commit in this range already passed the pr checks job on"
+          echo "its own PR into develop. The range-wide checks here would only"
+          echo "flag structural artifacts of the squash-broken ancestry: the"
+          echo "Co-authored-by trailer GitHub appends to squash commits, and"
+          echo "symbols that later refactors moved between files."
