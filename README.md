@@ -34,7 +34,7 @@
 
 ## Quick start
 
-<!-- true-at: v0.24.2 crates/uteke-core/src/embed/engine.rs -->
+<!-- true-at: v0.25.0 crates/uteke-core/src/embed/engine.rs -->
 
 ```bash
 # Install (macOS Apple Silicon, Linux; Windows: see below)
@@ -86,6 +86,7 @@ Rather not run anything locally? **[Uteke Cloud](https://uteke.app/?utm_source=g
 ## Benchmarks
 
 <!-- true-at: v0.24.0 benchmarks/longmemeval/receipts/v0.24.0-default-500q/summary.json -->
+<!-- true-at: v0.25.0-dev benchmarks/longmemeval/receipts/dev-a9f2c7f9-default-500q/summary.json -->
 <!-- true-at: v0.24.0 benchmarks/longmemeval/COMPARISON.md -->
 
 [LongMemEval-S](https://arxiv.org/abs/2410.10813) (ICLR 2025) hides the facts an agent needs across ~115 chat sessions per question and checks whether retrieval finds them. 500 hand-curated questions, five memory abilities. Uteke runs the full suite with **zero LLM calls in the retrieval path**: local embeddings, one CPU, deterministic.
@@ -120,7 +121,7 @@ The 98.2% in the badge is the same Uteke run over all 500 questions, abstention 
 | recall_any@5 | 98.2% | 98.4% | 98.2% | 98.2% | 98.2% | 98.2% |
 | strict recall_all@5 | 88.0% | 88.0% | 88.0% | 88.0% | 88.0% | 87.6% |
 
-<sub>Re-validated 2026-11-08 after the #1690 import fix: strict@5 identical (88.0%), strict@10 +1 question (95.4%), zero misses@50 — four questions shifted partial gold ordering, none lost all evidence. The v0.24.0 column is the official release binary (2026-11-17): recall_any@5 and recall_any@10 are unchanged (98.2%, 98.8%), strict@10 is 95.2%, zero misses@50, and strict@5 differs by the two boundary questions in note ².</sub>
+<sub>Re-validated 2026-11-08 after the #1690 import fix: strict@5 identical (88.0%), strict@10 +1 question (95.4%), zero misses@50 — four questions shifted partial gold ordering, none lost all evidence. The v0.24.0 column is the official release binary (2026-11-17): recall_any@5 and recall_any@10 are unchanged (98.2%, 98.8%), strict@10 is 95.2%, zero misses@50, and strict@5 differs by the two boundary questions in note ². The v0.25.0 release tree was re-validated pre-release (develop guard, 2026-12-31, [receipt](benchmarks/longmemeval/receipts/dev-a9f2c7f9-default-500q/)): on the 470-answerable basis recall_any@5 is 98.3% — identical to v0.24.0 — strict recall_all@5 is 88.3%, zero misses@50, and no question lost all evidence at @5 or @10. The official v0.25.0 release-binary run follows in the next benchmark cycle.</sub>
 
 **By question type** (recall_any@5, v0.24.0, the 470 non-abstention questions; identical to v0.20.0):
 
@@ -161,7 +162,7 @@ Every question's evidence lands in the top 50 (zero misses). What's left is orde
 
 <!-- true-at: v0.24.0 benchmarks/longmemeval/receipts/v0.24.0-default-500q/summary.json -->
 <!-- true-at: v0.17.0 benchmarks/internal/RESULTS.md -->
-<!-- true-at: v0.24.2 crates/uteke-core/src/embed/engine.rs -->
+<!-- true-at: v0.25.0 crates/uteke-core/src/embed/engine.rs -->
 
 On Monday you tell your agent how you deploy. By Thursday it has no idea. Every session starts from zero, and every agent keeps its own half-memory.
 
@@ -372,7 +373,7 @@ docker run -d -p 127.0.0.1:8767:8767 -v uteke-data:/data codecoradev/uteke:lates
 
 ## FAQ
 
-<!-- true-at: v0.24.2 crates/uteke-core/src/embed/engine.rs -->
+<!-- true-at: v0.25.0 crates/uteke-core/src/embed/engine.rs -->
 <!-- true-at: v0.17.0 benchmarks/internal/RESULTS.md -->
 
 <details>
