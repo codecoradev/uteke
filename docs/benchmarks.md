@@ -136,6 +136,13 @@ coverage@5 of 94.5%.
 Per-type breakdown, ablations, and the contradiction segment:
 [benchmarks/longmemeval/RESULTS.md](../benchmarks/longmemeval/RESULTS.md).
 
+v0.25.0 was re-validated pre-release (develop guard, run 2026-12-31, receipt in
+[`receipts/dev-a9f2c7f9-default-500q/`](../benchmarks/longmemeval/receipts/dev-a9f2c7f9-default-500q/)):
+on the 470-answerable basis recall_any@5 is 98.3% — identical to v0.24.0 —
+strict recall_all@5 is 88.3%, recall_all@10 is 95.5%, zero misses@50, and no
+question lost all evidence at @5 or @10. The official v0.25.0 release-binary
+run follows in the next benchmark cycle.
+
 Gold-session distribution across the 500 questions: 1 gold ×176, 2 ×250, 3 ×41,
 4 ×19, 5 ×11, 6 ×3. 65% of questions have multiple gold sessions, which is why
 we report the strict family at all.
