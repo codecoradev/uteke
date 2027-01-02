@@ -34,7 +34,7 @@
 
 ## Mulai cepat
 
-<!-- true-at: v0.24.2 crates/uteke-core/src/embed/engine.rs -->
+<!-- true-at: v0.25.0 crates/uteke-core/src/embed/engine.rs -->
 
 ```bash
 # Install (macOS Apple Silicon, Linux; Windows: lihat di bawah)
@@ -83,6 +83,7 @@ Nggak mau menjalankan apa pun di mesin sendiri? **[Uteke Cloud](https://uteke.ap
 ## Benchmark
 
 <!-- true-at: v0.24.0 benchmarks/longmemeval/receipts/v0.24.0-default-500q/summary.json -->
+<!-- true-at: a9f2c7f9 benchmarks/longmemeval/receipts/dev-a9f2c7f9-default-500q/summary.json -->
 <!-- true-at: v0.24.0 benchmarks/longmemeval/COMPARISON.md -->
 
 [LongMemEval-S](https://arxiv.org/abs/2410.10813) (ICLR 2025) menyembunyikan fakta yang dibutuhkan agent di antara ~115 sesi chat per pertanyaan, lalu mengecek apakah retrieval bisa menemukannya. 500 pertanyaan yang dikurasi manual, lima kemampuan memori. Uteke menjalankan semuanya dengan **nol panggilan LLM di jalur retrieval**: embedding lokal, satu CPU, deterministik.
@@ -117,7 +118,7 @@ Angka 98,2% di badge adalah run Uteke yang sama pada ke-500 pertanyaan, termasuk
 | recall_any@5 | 98,2% | 98,4% | 98,2% | 98,2% | 98,2% |
 | strict recall_all@5 | 88,0% | 88,0% | 88,0% | 88,0% | 87,6% |
 
-<sub>Kolom v0.24.0 adalah binary rilis resmi (2026-11-17): recall_any@5 dan recall_any@10 tidak berubah (98,2%, 98,8%), strict@10 95,2%, nol yang terlewat di @50, dan strict@5 berbeda karena dua pertanyaan batas pada catatan ².</sub>
+<sub>Kolom v0.24.0 adalah binary rilis resmi (2026-11-17): recall_any@5 dan recall_any@10 tidak berubah (98,2%, 98,8%), strict@10 95,2%, nol yang terlewat di @50, dan strict@5 berbeda karena dua pertanyaan batas pada catatan ². Pohon rilis v0.25.0 divalidasi ulang pra-rilis (develop guard, 2026-12-31, [receipt](benchmarks/longmemeval/receipts/dev-a9f2c7f9-default-500q/)): pada basis 470 pertanyaan recall_any@5 adalah 98,3% — identik dengan v0.24.0 — strict recall_all@5 88,3%, nol yang terlewat di @50, dan tidak ada pertanyaan yang kehilangan seluruh bukti di @5 maupun @10. Run binary rilis resmi v0.25.0 menyusul di siklus benchmark berikutnya.</sub>
 
 **Per jenis pertanyaan** (recall_any@5, v0.24.0, 470 pertanyaan non-abstain; sama dengan v0.20.0):
 
@@ -156,7 +157,7 @@ Bukti untuk setiap pertanyaan selalu ada di top 50 (nol yang terlewat). Yang ter
 
 <!-- true-at: v0.24.0 benchmarks/longmemeval/receipts/v0.24.0-default-500q/summary.json -->
 <!-- true-at: v0.17.0 benchmarks/internal/RESULTS.md -->
-<!-- true-at: v0.24.2 crates/uteke-core/src/embed/engine.rs -->
+<!-- true-at: v0.25.0 crates/uteke-core/src/embed/engine.rs -->
 
 Hari Senin kamu kasih tahu agent cara kamu deploy. Hari Kamis dia sudah lupa. Tiap sesi mulai dari nol, dan tiap agent cuma punya setengah ingatan masing-masing.
 
@@ -300,7 +301,7 @@ Dokumentasi di `docs/` dalam bahasa Inggris.
 
 ## FAQ
 
-<!-- true-at: v0.24.2 crates/uteke-core/src/embed/engine.rs -->
+<!-- true-at: v0.25.0 crates/uteke-core/src/embed/engine.rs -->
 <!-- true-at: v0.17.0 benchmarks/internal/RESULTS.md -->
 
 <details>
